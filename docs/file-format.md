@@ -1,11 +1,11 @@
 # The `.raster` file format
 
-A `.raster` file is UTF-8 JSON. Version 6 looks like this:
+A `.raster` file is UTF-8 JSON. Version 7 looks like this:
 
 ```json
 {
   "format": "raster",
-  "version": 6,
+  "version": 7,
   "width": 32,
   "height": 32,
   "palette": ["#000000", "#ff004d", "#29adff80"],
@@ -13,6 +13,29 @@ A `.raster` file is UTF-8 JSON. Version 6 looks like this:
   "recentColors": ["#ef7d57", "#29adff"],
   "frames": [{ "duration": 100 }, { "duration": 150 }, { "duration": 100 }],
   "tags": [{ "name": "walk", "from": 0, "to": 1 }],
+  "slices": [
+    {
+      "name": "hitbox",
+      "color": "#ffb020",
+      "bounds": { "x": 4, "y": 2, "w": 24, "h": 28 },
+      "center": { "x": 4, "y": 4, "w": 16, "h": 20 },
+      "pivot": { "x": 12, "y": 28 }
+    }
+  ],
+  "export": {
+    "format": "sheet",
+    "scope": "all",
+    "tag": null,
+    "scale": 2,
+    "columns": 0,
+    "padding": 0,
+    "layout": "packed",
+    "data": "hash",
+    "fileName": null
+  },
+  "tilesets": [
+    { "name": "Ground", "tileWidth": 16, "tileHeight": 16, "tiles": ["AAAA…", "AAAA…"] }
+  ],
   "groups": [
     {
       "name": "Body",
@@ -43,6 +66,21 @@ A `.raster` file is UTF-8 JSON. Version 6 looks like this:
       "reference": false,
       "group": 0,
       "cels": ["AAAA…", "AAAA…", "AAAA…"]
+    },
+    {
+      "name": "Floor",
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "reference": false,
+      "group": null,
+      "tileset": 0,
+      "cels": [
+        { "data": "AAAA…", "tiles": "AQAAAAEAAIA…", "columns": 2 },
+        { "link": 0 },
+        { "link": 0 }
+      ]
     }
   ]
 }
@@ -66,6 +104,10 @@ A `.raster` file is UTF-8 JSON. Version 6 looks like this:
 | `group`        | Index into `groups` of the layer's innermost group, or `null` at the top level.                |
 | `groups`       | Layer groups. `parent` is an index into the same list, or `null`.                              |
 | `cels`         | One image per frame: base64 of raw RGBA bytes, row-major from the top-left, or `{ "link": n }` |
+| `slices`       | Named rectangles for game engines, with an optional 9-slice `center` and `pivot`.              |
+| `export`       | The export settings the sprite remembers (Export Again and the command line).                  |
+| `tilesets`     | Tilesets for tilemap layers: tile size and each tile's RGBA pixels, base64.                    |
+| `tileset`      | On a layer: index into `tilesets`, making it a tilemap layer.                                  |
 
 Each cel decodes to exactly `width × height × 4` bytes. Colors use straight
 (not premultiplied) alpha.
@@ -83,6 +125,32 @@ numeric `from` and `to`.
 
 The reference image overlay and view settings (zoom, grid, tile mode) are not
 saved in the file.
+
+## Version 7
+
+Version 7 added slices, a remembered export preset and tilemaps.
+
+- `slices` lists named rectangles in sprite pixels (`bounds`, at least 1×1).
+  `center` (the 9-slice middle) and `pivot` are relative to the slice's
+  top-left corner, or `null`. Readers clamp the center inside the slice,
+  give unnamed slices a name, and keep at most 500.
+- `export` holds the last export settings the user chose to remember:
+  `format` (`png`, `gif`, `sheet`, `frames` or `tilemap`), `scope` (`current`,
+  `all`, `tag` or `eachTag`), `tag`, `scale` (1, 2, 4, 8 or 16), `columns`
+  (0 for automatic), `padding`, `layout` (`grid` or `packed`), `data` (`none`,
+  `array`, `hash` or `godot`) and `fileName` (`null` for the file's own name).
+  Readers fall back to the defaults for anything missing or unknown.
+- `tilesets` lists tilesets. Each tile is `tileWidth × tileHeight × 4` bytes of
+  RGBA, base64; tile sizes are 1–256.
+- A layer with `tileset` is a tilemap layer. Each of its cels adds `tiles`
+  and `columns`: the cell grid, one little-endian uint32 per cell, row by row,
+  covering the sprite from its top-left corner (`columns` is the sprite width
+  divided by the tile width, rounded up). A cell is 0 when empty, otherwise
+  the tile index + 1 in the low 29 bits, with bit 31 flipping it
+  horizontally, bit 30 vertically and bit 29 diagonally (as in Tiled:
+  diagonal first, then horizontal, then vertical). `data` still holds the
+  rendered image, so readers that don't know tilemaps see the right picture;
+  Raster redraws it from the cells, which win if the two disagree.
 
 ## Version 6
 

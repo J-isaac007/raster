@@ -96,6 +96,9 @@ export function LayersPanel() {
             )}
             <span className="layer-target-name">{target.name}</span>
             {group && <span className="layer-badge">Group</span>}
+            {!group && 'tilesetId' in target && target.tilesetId && (
+              <span className="layer-badge">Tilemap</span>
+            )}
           </div>
           <Slider
             label="Opacity"

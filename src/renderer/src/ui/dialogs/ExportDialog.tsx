@@ -1,220 +1,259 @@
 import { useMemo, useState } from 'react';
-import { encodeGif } from '@core/gif';
-import { layoutSheet, packSheet, sheetMetadata } from '@core/sheet';
-import type { Editor } from '@editor/editor';
-import { baseName, downloadBlob } from '@platform/files';
-import { canvasToPng, pixelsToCanvas } from '@platform/image';
-import { Button, Checkbox, Chip, Chips, TextInput } from '../components';
+import { exportDoc, previewExport } from '@app/exporting';
+import type { ExportOutput } from '@core/exporter';
+import {
+  DEFAULT_EXPORT_PRESET,
+  EXPORT_DATA,
+  EXPORT_DATA_LABELS,
+  EXPORT_SCALES,
+  type ExportFormat,
+  type ExportPreset,
+  type ExportScope,
+} from '@core/exportPreset';
+import { pixelsToCanvas } from '@platform/image';
+import { Button, Checkbox, Chip, Chips, Select, TextInput } from '../components';
+import { useDocuments } from '../documentsContext';
 import { useEditor } from '../editorContext';
 import { Dialog, DialogActions, DialogNote } from './Dialog';
 import { Preview } from './Preview';
 
-type ExportFormat = 'png' | 'gif' | 'sheet';
-
 const FORMAT_LABELS: Record<ExportFormat, string> = {
-  png: 'PNG (this frame)',
+  png: 'PNG',
   gif: 'Animated GIF',
   sheet: 'Sprite sheet',
+  frames: 'PNG frames',
+  tilemap: 'Tilemap',
 };
 
-interface ExportSettings {
-  format: ExportFormat;
-  scale: number;
-  columns: number;
-  padding: number;
-  /** Indices of the frames to export (GIF and sprite sheet). */
-  frames: number[];
-}
+/** One scope chip: "All", "Each tag", or a single tag. */
+type ScopeChoice = { scope: ExportScope; tag: string | null; label: string };
 
-const flattenFrames = (editor: Editor, frames: number[]) =>
-  frames.map((i) => editor.flattenFrame(i, { forExport: true }));
-
-function renderGif(editor: Editor, scale: number, frames: number[]): Uint8Array {
-  const { width, height, frames: durations } = editor.getState();
-  return encodeGif(
-    width,
-    height,
-    flattenFrames(editor, frames).map((pixels, i) => ({ pixels, delayMs: durations[frames[i]] })),
-    { scale },
-  );
-}
-
-function gifDataUrl(bytes: Uint8Array): string {
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+function previewUrl(output: ExportOutput | undefined): string | null {
+  if (!output) return null;
+  if (output.kind === 'png') {
+    const { pixels, width, height } = output.image;
+    return pixelsToCanvas(pixels, width, height, 1).toDataURL();
   }
-  return `data:image/gif;base64,${btoa(bin)}`;
-}
-
-/** Renders the PNG formats: the current frame, or every frame as a sheet. */
-function renderCanvas(editor: Editor, o: ExportSettings): HTMLCanvasElement {
-  const { width, height, frame } = editor.getState();
-  if (o.format === 'sheet') {
-    const sheet = packSheet(flattenFrames(editor, o.frames), width, height, {
-      columns: o.columns,
-      padding: o.padding,
-    });
-    return pixelsToCanvas(sheet.pixels, sheet.width, sheet.height, o.scale);
+  if (output.kind === 'bytes' && output.name.endsWith('.gif')) {
+    let bin = '';
+    for (let i = 0; i < output.bytes.length; i += 0x8000) {
+      bin += String.fromCharCode(...output.bytes.subarray(i, i + 0x8000));
+    }
+    return `data:image/gif;base64,${btoa(bin)}`;
   }
-  return pixelsToCanvas(editor.flattenFrame(frame, { forExport: true }), width, height, o.scale);
+  return null;
 }
 
+/** "a.png, a.json" or "a-walk.png, a-walk.tres + 4 more". */
+function describe(outputs: ExportOutput[]): string {
+  const names = outputs.map((o) => o.name);
+  return names.length <= 3
+    ? names.join(', ')
+    : `${names.slice(0, 2).join(', ')} + ${names.length - 2} more`;
+}
+
+/**
+ * Export (Figma: Dialog / Export (0.9)): PNG, GIF, sprite sheets (grid or
+ * packed, with JSON or Godot data) and one PNG per frame, for all frames, a
+ * tag or each tag. Files go into a folder; "Remember" saves the settings in
+ * the sprite for Export Again and the command line.
+ */
 export function ExportDialog({ onClose }: { onClose: () => void }) {
   const editor = useEditor();
+  const doc = useDocuments().active();
   const s = editor.getState();
-  const [range, setRange] = useState(-1);
-  const tag = s.tags[range] ?? null;
-  const frames = useMemo(
+  const [preset, setPreset] = useState<ExportPreset>(
     () =>
-      tag
-        ? Array.from({ length: tag.to - tag.from + 1 }, (_, i) => tag.from + i)
-        : s.frames.map((_, i) => i),
-    [tag, s.frames],
+      editor.sprite.exportPreset ?? {
+        ...DEFAULT_EXPORT_PRESET,
+        format: s.frames.length > 1 ? 'gif' : 'png',
+        scale: Math.max(
+          1,
+          Math.min(16, 2 ** Math.floor(Math.log2(512 / Math.max(s.width, s.height)))),
+        ),
+      },
   );
-  const frameCount = frames.length;
-  const [format, setFormat] = useState<ExportFormat>(s.frames.length > 1 ? 'gif' : 'png');
-  const [scale, setScale] = useState(() =>
-    Math.max(1, Math.min(16, Math.floor(512 / Math.max(s.width, s.height)))),
-  );
-  const [columns, setColumns] = useState(Math.ceil(Math.sqrt(frameCount)));
-  const [padding, setPadding] = useState(0);
-  const [withJson, setWithJson] = useState(true);
-  const [name, setName] = useState(s.fileName);
+  const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
+  const set = (patch: Partial<ExportPreset>) => setPreset((p) => ({ ...p, ...patch }));
+  const multi = preset.format !== 'png' && preset.format !== 'tilemap';
+  // Tilemap export is offered only when there's something to export.
+  const hasTilemaps = s.layers.some((l) => l.tilesetId);
+  const formats = (Object.keys(FORMAT_LABELS) as ExportFormat[]).filter(
+    (f) => f !== 'tilemap' || hasTilemaps || preset.format === 'tilemap',
+  );
 
-  const cols = Math.min(frameCount, Math.max(1, Math.round(columns) || 1));
-  const rows = Math.ceil(frameCount / cols);
-  const outW =
-    format === 'sheet' ? (cols * s.width + (cols - 1) * padding) * scale : s.width * scale;
-  const outH =
-    format === 'sheet' ? (rows * s.height + (rows - 1) * padding) * scale : s.height * scale;
+  const scopes: ScopeChoice[] = [
+    { scope: 'all', tag: null, label: 'All' },
+    ...(s.tags.length ? [{ scope: 'eachTag' as const, tag: null, label: 'Each tag' }] : []),
+    ...s.tags.map((t) => ({ scope: 'tag' as const, tag: t.name, label: t.name })),
+  ];
+  const scopeOn = (c: ScopeChoice) =>
+    preset.scope === c.scope && (c.scope !== 'tag' || preset.tag === c.tag);
 
-  // Preview at 1× (GIF previews animate).
-  const preview = useMemo(() => {
-    if (format === 'gif') return gifDataUrl(renderGif(editor, 1, frames));
-    return renderCanvas(editor, { format, scale: 1, columns: cols, padding, frames }).toDataURL();
-  }, [editor, format, cols, padding, frames]);
+  // The real export plan drives the preview and the output line (at 1× for speed).
+  const outputs = useMemo(() => previewExport(doc, preset), [doc, preset]);
+  const previewOutputs = useMemo(
+    () => (typeof outputs === 'string' ? outputs : previewExport(doc, { ...preset, scale: 1 })),
+    [doc, preset, outputs],
+  );
+  const preview =
+    typeof previewOutputs === 'string'
+      ? null
+      : previewUrl(previewOutputs.find((o) => o.kind !== 'text'));
+  const firstImage = typeof outputs === 'string' ? null : outputs.find((o) => o.kind === 'png');
 
   const run = async () => {
     setBusy(true);
-    const file = baseName(name.trim() || 'sprite');
-    const settings = { format, scale, columns: cols, padding, frames };
-    try {
-      if (format === 'gif') {
-        const bytes = renderGif(editor, scale, frames);
-        downloadBlob(new Blob([bytes as BlobPart], { type: 'image/gif' }), `${file}.gif`);
-      } else {
-        downloadBlob(await canvasToPng(renderCanvas(editor, settings)), `${file}.png`);
-        if (format === 'sheet' && withJson) {
-          const layout = layoutSheet(frameCount, s.width * scale, s.height * scale, {
-            columns: cols,
-            padding: padding * scale,
-          });
-          const meta = sheetMetadata(
-            layout,
-            `${file}.png`,
-            frames.map((i) => s.frames[i]),
-            (i) => `${file} ${i}`,
-            tag ? [{ ...tag, from: 0, to: frameCount - 1 }] : s.tags,
-          );
-          downloadBlob(new Blob([meta], { type: 'application/json' }), `${file}.json`);
-        }
-      }
-      onClose();
-    } catch {
-      editor.notify('Export failed');
-      setBusy(false);
-    }
+    if (await exportDoc(doc, preset, { remember })) onClose();
+    else setBusy(false);
   };
 
   return (
-    <Dialog title="Export" onClose={onClose} wide>
+    <Dialog title="Export" onClose={onClose} wide className="dialog-export">
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          run();
+          void run();
         }}
       >
-        <Preview
-          src={preview}
-          alt="Export preview"
-          minWidth={Math.min(130, (format === 'sheet' ? outW / scale : s.width) * 4)}
-        />
+        {preview ? (
+          <Preview src={preview} alt="Export preview" minWidth={Math.min(130, s.width * 4)} />
+        ) : (
+          <div className="preview canvas-bg" />
+        )}
         <div className="form-grid">
           <span className="form-label">Format</span>
           <Chips>
-            {(Object.keys(FORMAT_LABELS) as ExportFormat[]).map((f) => (
-              <Chip key={f} pressed={format === f} onClick={() => setFormat(f)}>
+            {formats.map((f) => (
+              <Chip key={f} pressed={preset.format === f} onClick={() => set({ format: f })}>
                 {FORMAT_LABELS[f]}
               </Chip>
             ))}
           </Chips>
-          {format !== 'png' && s.tags.length > 0 && (
+          {multi && (
             <>
               <span className="form-label">Frames</span>
               <Chips>
-                {[-1, ...s.tags.keys()].map((i) => (
-                  <Chip key={i} pressed={range === i} onClick={() => setRange(i)}>
-                    {i < 0 ? 'All' : s.tags[i].name}
+                {scopes.map((c) => (
+                  <Chip
+                    key={`${c.scope}:${c.tag ?? ''}`}
+                    pressed={scopeOn(c)}
+                    onClick={() => set({ scope: c.scope, tag: c.tag })}
+                  >
+                    {c.label}
                   </Chip>
                 ))}
               </Chips>
             </>
           )}
-          <label htmlFor="export-name">File name</label>
-          <TextInput id="export-name" value={name} onChange={(e) => setName(e.target.value)} />
-          <span className="form-label">Scale</span>
-          <Chips>
-            {[1, 2, 4, 8, 16].map((n) => (
-              <Chip key={n} pressed={scale === n} onClick={() => setScale(n)}>
-                {n}×
-              </Chip>
-            ))}
-          </Chips>
-          {format === 'sheet' && (
+          {preset.format === 'sheet' && (
             <>
-              <label htmlFor="export-cols">Columns</label>
-              <TextInput
-                id="export-cols"
-                className="input-short"
-                type="number"
-                min={1}
-                max={frameCount}
-                value={columns}
-                onChange={(e) => setColumns(+e.target.value)}
-              />
+              <span className="form-label">Layout</span>
+              <Chips>
+                <Chip pressed={preset.layout === 'grid'} onClick={() => set({ layout: 'grid' })}>
+                  Grid
+                </Chip>
+                <Chip
+                  pressed={preset.layout === 'packed'}
+                  onClick={() => set({ layout: 'packed' })}
+                >
+                  Packed
+                </Chip>
+              </Chips>
+              {preset.layout === 'grid' && (
+                <>
+                  <label htmlFor="export-cols">Columns</label>
+                  <TextInput
+                    id="export-cols"
+                    className="input-short"
+                    type="number"
+                    min={0}
+                    max={s.frames.length}
+                    placeholder="Auto"
+                    value={preset.columns || ''}
+                    onChange={(e) =>
+                      set({ columns: Math.max(0, Math.round(+e.target.value) || 0) })
+                    }
+                  />
+                </>
+              )}
               <span className="form-label">Padding</span>
               <Chips>
                 {[0, 1, 2, 4].map((n) => (
-                  <Chip key={n} pressed={padding === n} onClick={() => setPadding(n)}>
+                  <Chip key={n} pressed={preset.padding === n} onClick={() => set({ padding: n })}>
                     {n} px
                   </Chip>
                 ))}
               </Chips>
-              <span className="form-label">Data</span>
-              <Checkbox
-                label="Also save frame data (.json)"
-                checked={withJson}
-                onChange={setWithJson}
-              />
+              <label htmlFor="export-data">Data</label>
+              <Select
+                id="export-data"
+                value={preset.data}
+                onChange={(e) => set({ data: e.target.value as ExportPreset['data'] })}
+              >
+                {EXPORT_DATA.map((d) => (
+                  <option key={d} value={d}>
+                    {EXPORT_DATA_LABELS[d]}
+                  </option>
+                ))}
+              </Select>
             </>
           )}
+          <label htmlFor="export-name">File name</label>
+          <TextInput
+            id="export-name"
+            value={preset.fileName ?? s.fileName}
+            onChange={(e) => set({ fileName: e.target.value.trim() ? e.target.value : null })}
+          />
+          <span className="form-label">Scale</span>
+          <Chips>
+            {EXPORT_SCALES.map((n) => (
+              <Chip key={n} pressed={preset.scale === n} onClick={() => set({ scale: n })}>
+                {n}×
+              </Chip>
+            ))}
+          </Chips>
           <span className="form-label">Output</span>
-          <span className="mono">
-            {outW} × {outH} px
-            {format !== 'png' && ` · ${frameCount} frame${frameCount === 1 ? '' : 's'}`}
+          <span className="mono export-output">
+            {typeof outputs === 'string'
+              ? outputs
+              : `${describe(outputs)}${firstImage?.kind === 'png' ? ` · ${firstImage.image.width} × ${firstImage.image.height} px` : ''}`}
           </span>
         </div>
-        {format === 'gif' && (
+        <Checkbox
+          className="export-remember"
+          label="Remember for Export Again (Ctrl+Alt+E)"
+          checked={remember}
+          onChange={setRemember}
+        />
+        {preset.format === 'tilemap' && (
+          <DialogNote>
+            Writes each tileset as a PNG and the tilemap layers as a .tilemap.json. Cell values work
+            like Tiled: 0 is empty, then tile numbers from 1 with the top bits for flips.
+          </DialogNote>
+        )}
+        {preset.format === 'gif' && (
           <DialogNote>
             GIF supports 256 colors and on/off transparency. Partly transparent pixels become fully
             opaque or fully clear.
           </DialogNote>
         )}
+        {preset.format === 'sheet' && preset.layout === 'packed' && (
+          <DialogNote>
+            Packed sheets trim each frame and drop duplicates; the data file keeps the offsets so
+            frames line up.
+          </DialogNote>
+        )}
+        {preset.format === 'sheet' && preset.data === 'godot' && (
+          <DialogNote>
+            Keep the .tres next to its PNG in your Godot project, then assign it to an
+            AnimatedSprite2D. Each tag becomes an animation.
+          </DialogNote>
+        )}
         <DialogActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy || typeof outputs === 'string'}>
             Export
           </Button>
         </DialogActions>

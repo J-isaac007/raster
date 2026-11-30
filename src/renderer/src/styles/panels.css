@@ -332,3 +332,64 @@
 .palette-browse {
   width: 100%;
 }
+
+/* Tileset panel (Figma: Tilemaps — tileset panel, 0.9) */
+.tileset-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.tileset-head .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.tileset-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.tile-cell {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-raised);
+  cursor: pointer;
+}
+
+.tile-cell:hover {
+  border-color: var(--text-faint);
+}
+
+.tile-cell.picked {
+  border: 2px solid var(--accent);
+  background: var(--accent-soft);
+}
+
+.tile-cell canvas {
+  image-rendering: pixelated;
+}
+
+.tileset-info {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+}
+
+.tileset-info strong {
+  color: var(--text);
+  font: var(--type-body-strong);
+}
+
+.tileset-hint,
+.tileset-empty {
+  margin: 0;
+}

@@ -21,6 +21,9 @@ const HINTS: Record<ToolId, string> = {
   gradient:
     'Drag to draw a gradient · Shift snaps the angle · Right drag swaps the colors · Fills the selection, or the whole layer',
   picker: 'Left click picks the primary color, right click the secondary',
+  slice:
+    'Drag to make a slice · Drag a slice to move it, its handles to resize · Dashed box: 9-slice center · Crosshair: pivot · Delete removes it',
+  tile: 'Click or drag to place the picked tile · Right click clears cells · Alt+click picks a tile · X / Y flip · Z turns',
 };
 
 const TRANSFORM_HINT =

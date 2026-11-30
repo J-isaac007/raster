@@ -37,6 +37,18 @@ export interface SaveFileOptions {
   variants?: Record<string, Uint8Array>;
 }
 
+export interface SaveManyOptions {
+  /** Writes here without asking if Raster chose this folder before; otherwise asks. */
+  folder?: string | null;
+  /** File names only (no folders); each is written inside the chosen folder. */
+  files: { name: string; data: Uint8Array }[];
+}
+
+export interface SaveManyResult {
+  folder: string;
+  written: string[];
+}
+
 /** What the auto-updater is doing (see src/main/updater.ts). */
 export type UpdateStatus =
   | { status: 'idle' }
@@ -52,6 +64,12 @@ export interface RasterApi {
   openFile(options: OpenFileOptions): Promise<DesktopFile | null>;
   /** Writes `data` to `path` (if trusted) or asks where. Resolves to the path or null. */
   saveFile(options: SaveFileOptions): Promise<string | null>;
+  /**
+   * Writes several files into one folder (exports): the given folder if it's
+   * trusted, else one the user picks. Resolves to the folder and the files
+   * written, or null if cancelled.
+   */
+  saveFiles(options: SaveManyOptions): Promise<SaveManyResult | null>;
   /** Tells the app whether there are unsaved changes, for the quit warning. */
   setDirty(dirty: boolean): void;
   /** Receives files the OS asked Raster to open. Call once, when ready. */

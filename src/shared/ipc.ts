@@ -3,13 +3,22 @@
  * channel, its arguments and its result, in one place. `src/main/ipc.ts` and
  * `src/preload/index.ts` only accept channels listed here.
  */
-import type { DesktopFile, OpenFileOptions, SaveFileOptions, UpdateStatus } from './api';
+import type {
+  DesktopFile,
+  OpenFileOptions,
+  SaveFileOptions,
+  SaveManyOptions,
+  SaveManyResult,
+  UpdateStatus,
+} from './api';
 import type { RecentFile, SavedPalette, Settings } from './settings';
 
 /** Page → main, with a reply (`ipcRenderer.invoke` / `ipcMain.handle`). */
 export interface InvokeChannels {
   'file:open': (options: OpenFileOptions) => DesktopFile | null;
   'file:save': (options: SaveFileOptions) => string | null;
+  /** Writes export files into a trusted or newly picked folder. */
+  'file:saveMany': (options: SaveManyOptions) => SaveManyResult | null;
   'update:check': (options: { manual: boolean }) => UpdateStatus;
   'update:state': () => UpdateStatus;
   'settings:get': () => Settings;

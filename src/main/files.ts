@@ -10,10 +10,15 @@ import { emit, handle, on } from './ipc';
 import { isRecent, rememberRecent } from './store';
 
 /** Files Raster opens as a sprite; these go in the recent list when opened. */
-const OPENABLE = /\.(raster|png|gif|webp|jpe?g|bmp)$/i;
+const OPENABLE = /\.(raster|ase|aseprite|png|gif|webp|jpe?g|bmp)$/i;
 const PROJECT = /\.raster$/i;
 
 const trustedPaths = new Set<string>();
+/** Folders the user picked for exports; Export Again writes there without asking. */
+const trustedFolders = new Set<string>();
+/** A plain file name: no folders, nothing Windows refuses, not empty. */
+const isSafeName = (name: string) =>
+  name.length > 0 && ![...name].some((ch) => ch.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(ch));
 const pendingOpens: string[] = [];
 /** The page that said it's ready for files, once it has. */
 let page: WebContents | null = null;
@@ -47,6 +52,41 @@ async function readForPage(filePath: string): Promise<DesktopFile | null> {
 }
 
 export function registerFileHandlers(): void {
+  handle('file:saveMany', async (event, options) => {
+    if (!options) return null;
+    const files = Array.isArray(options.files) ? options.files : [];
+    if (files.length === 0 || files.length > 2000) return null;
+    if (
+      files.some(
+        (f) =>
+          typeof f?.name !== 'string' ||
+          !isSafeName(f.name) ||
+          f.name !== basename(f.name) ||
+          /^\.+$/.test(f.name),
+      )
+    ) {
+      throw new Error('Invalid file name');
+    }
+    let folder = options.folder && trustedFolders.has(options.folder) ? options.folder : null;
+    if (!folder) {
+      const parent = BrowserWindow.fromWebContents(event.sender);
+      const dialogOptions: Electron.OpenDialogOptions = {
+        title: 'Export to folder',
+        buttonLabel: 'Export here',
+        defaultPath: options.folder ?? app.getPath('pictures'),
+        properties: ['openDirectory', 'createDirectory'],
+      };
+      const result = parent
+        ? await dialog.showOpenDialog(parent, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+      if (result.canceled || !result.filePaths[0]) return null;
+      folder = result.filePaths[0];
+      trustedFolders.add(folder);
+    }
+    for (const f of files) await writeFile(join(folder, f.name), Buffer.from(f.data));
+    return { folder, written: files.map((f) => f.name) };
+  });
+
   handle('file:open', async (event, options) => {
     const parent = BrowserWindow.fromWebContents(event.sender);
     const dialogOptions: Electron.OpenDialogOptions = {

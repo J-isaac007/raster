@@ -14,6 +14,7 @@ import {
   type Sprite,
   type Surface,
 } from '@core/sprite';
+import type { ExportPreset } from '@core/exportPreset';
 import type { Project } from '@core/format';
 import { groupChain } from '@core/groups';
 import type { Tag } from '@core/tags';
@@ -26,11 +27,13 @@ import { EditorGeometry } from './geometry';
 import { EditorLayers } from './layers';
 import { EditorPalette } from './palette';
 import { EditorSelection } from './selection';
+import { EditorSlices } from './slices';
 import {
   groupInfo,
   initialState,
   layerInfo,
   MAX_BRUSH,
+  tilesetInfo,
   type EditorOptions,
   type EditorState,
   type ReferenceSettings,
@@ -38,6 +41,7 @@ import {
   type ToolId,
 } from './state';
 import { EditorStrokes } from './strokes';
+import { EditorTilemaps, type TilesetChoice } from './tilemaps';
 import { EditorView } from './view';
 
 export type {
@@ -47,9 +51,11 @@ export type {
   LayerInfo,
   ReferenceSettings,
   TileMode,
+  TilesetInfo,
   TimelineSelection,
   ToolId,
 } from './state';
+export type { TilesetChoice } from './tilemaps';
 export { MAX_BRUSH, ZOOM_STEPS } from './state';
 export { MAX_POLYGON_SIDES, MAX_SHAPE_RADIUS, MIN_POLYGON_SIDES } from './state';
 export { MAX_TRANSFORM_SCALE, MIN_TRANSFORM_SCALE } from './freeTransform';
@@ -76,6 +82,8 @@ export class Editor {
   private readonly layers = new EditorLayers(this.core, this.strokes);
   private readonly selection = new EditorSelection(this.core, this.strokes, this.layers);
   private readonly frames = new EditorFrames(this.core);
+  private readonly slices = new EditorSlices(this.core);
+  private readonly tilemaps = new EditorTilemaps(this.core);
   private readonly geometry = new EditorGeometry(this.core, this.view);
   private readonly freeTransform = new EditorFreeTransform(this.core, this.selection);
   private readonly adjustments = new EditorAdjust(
@@ -90,6 +98,8 @@ export class Editor {
     this.state = initialState(sprite);
     // Anything that touches the floating pixels applies an open transform first.
     this.selection.beforeEdit = () => this.freeTransform.apply();
+    // Every recorded change keeps tilemap pixels, cells and tiles in line.
+    this.history.onPush = (cmd) => this.tilemaps.reconcile(cmd);
   }
 
   // ---- store plumbing -----------------------------------------------------
@@ -123,6 +133,17 @@ export class Editor {
       height: this.sprite.height,
       layers: layers.map(layerInfo),
       groups: this.sprite.groups.map(groupInfo),
+      slices: [...this.sprite.slices],
+      tilesets: this.sprite.tilesets.map(tilesetInfo),
+      activeSliceId: this.sprite.slices.some(
+        (s) =>
+          s.id ===
+          (patch.activeSliceId !== undefined ? patch.activeSliceId : this.state.activeSliceId),
+      )
+        ? patch.activeSliceId !== undefined
+          ? patch.activeSliceId
+          : this.state.activeSliceId
+        : null,
       activeLayerId,
       activeGroupId: this.sprite.groups.some(
         (g) =>
@@ -217,6 +238,7 @@ export class Editor {
     } = {},
   ): void {
     this.strokes.discard();
+    this.tilemaps.discard();
     this.freeTransform.discard();
     this.adjustments.discard();
     this.selection.discard();
@@ -253,6 +275,12 @@ export class Editor {
     };
   }
 
+  /** Remembers export settings in the document (saved with it; not undoable). */
+  setExportPreset(preset: ExportPreset): void {
+    this.sprite.exportPreset = { ...preset };
+    this.commit({ dirty: true }, false);
+  }
+
   markSaved(fileName: string): void {
     this.set({ fileName, dirty: false });
   }
@@ -269,7 +297,7 @@ export class Editor {
   // ---- strokes (strokes.ts; used by tools) ---------------------------------
 
   get stroking(): boolean {
-    return this.strokes.stroking;
+    return this.strokes.stroking || this.tilemaps.stroking;
   }
   beginStroke = () => this.strokes.beginStroke();
   resetStroke = () => this.strokes.resetStroke();
@@ -281,6 +309,28 @@ export class Editor {
   touch = () => this.strokes.touch();
   endStroke = (label: string) => this.strokes.endStroke(label);
   cancelStroke = () => this.strokes.cancelStroke();
+
+  // ---- tilemaps (tilemaps.ts) -------------------------------------------------
+
+  /** The active layer's tileset, if it's a tilemap layer. */
+  get activeTileset() {
+    return this.tilemaps.activeTileset;
+  }
+  beginTiles = () => this.tilemaps.beginTiles();
+  stampTile = (x: number, y: number, clear?: boolean) => this.tilemaps.stampTile(x, y, clear);
+  endTiles = (label: string) => this.tilemaps.endTiles(label);
+  pickTile = (x: number, y: number) => this.tilemaps.pickTile(x, y);
+  setBrushTile = (tile: number) => this.tilemaps.setBrushTile(tile);
+  transformBrush = (kind: 'flipX' | 'flipY' | 'rotate') => this.tilemaps.transformBrush(kind);
+  resetBrushFlags = () => this.tilemaps.resetBrushFlags();
+  addTile = () => this.tilemaps.addTile();
+  duplicateTile = (index?: number) => this.tilemaps.duplicateTile(index);
+  deleteTile = (index?: number) => this.tilemaps.deleteTile(index);
+  renameTileset = (id: string, name: string) => this.tilemaps.renameTileset(id, name);
+  newTilemapLayer = (name: string, choice: TilesetChoice) =>
+    this.tilemaps.newTilemapLayer(name, choice);
+  convertToTilemap = (choice: TilesetChoice) => this.tilemaps.convertToTilemap(choice);
+  convertToPixels = () => this.tilemaps.convertToPixels();
 
   // ---- history --------------------------------------------------------------
 
@@ -547,6 +597,11 @@ export class Editor {
   deleteFrames = (lo: number, hi: number) => this.frames.deleteFrames(lo, hi);
   moveCels = (...args: Parameters<EditorFrames['moveCels']>) => this.frames.moveCels(...args);
   /** Picks cels or frames in the timeline (not undoable). */
+  setActiveSlice = (id: string | null) => this.slices.setActiveSlice(id);
+  addSlice = (...args: Parameters<EditorSlices['addSlice']>) => this.slices.addSlice(...args);
+  updateSlice = (...args: Parameters<EditorSlices['updateSlice']>) =>
+    this.slices.updateSlice(...args);
+  deleteSlice = (id: string) => this.slices.deleteSlice(id);
   setTimelineSelection = (timelineSelection: TimelineSelection | null) =>
     this.set({ timelineSelection });
   setFrameDuration = (frame: number, ms: number) => this.frames.setFrameDuration(frame, ms);

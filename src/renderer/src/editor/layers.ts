@@ -19,6 +19,7 @@ import {
   type Group,
   type Layer,
 } from '@core/sprite';
+import { markStale } from '@core/tilemap';
 import type { EditorCore } from './core';
 import type { EditorStrokes } from './strokes';
 
@@ -232,6 +233,10 @@ export class EditorLayers {
       core.notify(i <= 0 ? 'No layer below to merge into' : 'No layer below in this group');
       return;
     }
+    if (lower.tilesetId) {
+      core.notify("Can't merge onto a tilemap layer");
+      return;
+    }
     if (upper.reference || lower.reference) {
       core.notify("Reference layers can't be merged");
       return;
@@ -380,6 +385,11 @@ export class EditorLayers {
         : [...new Set(core.sprite.layers.flatMap((l) => l.cels))];
     const run = () => targets.forEach((pixels) => flipPixels({ width, height, pixels }, axis));
     run();
+    // Flipped tilemap cels are cut into tiles again (as flipped tiles), not painted over.
+    const tilemapCels = new Set(
+      core.sprite.layers.filter((l) => l.tilesetId).flatMap((l) => l.cels),
+    );
+    targets.filter((c) => tilemapCels.has(c)).forEach(markStale);
     const label = `Flip ${axis === 'horizontal' ? 'Horizontal' : 'Vertical'}`;
     const frame = scope === 'layer' ? core.getState().frame : undefined;
     core.record({ label, frame, undo: run, redo: run });

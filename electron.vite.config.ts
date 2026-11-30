@@ -45,7 +45,8 @@ const contentSecurityPolicy = (): Plugin => ({
 
 export default defineConfig({
   main: {
-    resolve: { alias: sharedAlias },
+    // The command-line export (src/main/cli*) runs the pure engine in Node.
+    resolve: { alias: { ...sharedAlias, '@core': alias['@core'] } },
   },
   preload: {
     resolve: { alias: sharedAlias },

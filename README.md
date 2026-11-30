@@ -31,8 +31,17 @@ works offline, needs no account, and keeps your work on your machine.
   frames and cels, scrub, and set per-cel opacity; onion skinning with
   adjustable range, tint and opacity; per-frame timing and playback; export
   animated GIFs and sprite sheets with JSON frame data
+- **Tilemaps**: tilemap layers drawn with a tile brush (flips and turns),
+  a Tileset panel, and tiles you edit in place: every placement updates.
+  Convert a drawn layer into tiles, with flipped copies matched
 - **Tiles**: tile mode for seamless textures, tile grid for tilesets, and a
   reference image overlay for tracing
+- **Game engine export**: slices with 9-slice centers and pivots; sprite
+  sheets packed or in a grid, per tag or all frames, with TexturePacker/Phaser
+  JSON or a Godot 4 SpriteFrames file; tilemaps as tileset PNGs plus
+  Tiled-style map data; settings saved per sprite for Export Again
+- **Command line**: `Raster.exe --export` renders sprites in build scripts
+  and CI ([docs/cli.md](docs/cli.md))
 - **Selection**: rectangle select, move, cut, copy and paste (including images
   from other apps)
 - **Transform**: drag handles on the canvas to scale and rotate a selection or
@@ -55,8 +64,9 @@ works offline, needs no account, and keeps your work on your machine.
   plus My palettes for your own. Import `.hex`, `.gpl`, JASC `.pal`,
   Paint.NET `.txt`, Adobe `.act` and `.ase`; export `.hex`, `.gpl` or `.pal`
 - **Full undo/redo** for every change to the document
-- **Files**: save and open `.raster` projects, import PNG and animated GIF,
-  export PNG, GIF or sprite sheets at 1×–16× scale
+- **Files**: save and open `.raster` projects, open Aseprite files (`.ase`,
+  `.aseprite`), import PNG and animated GIF, export PNG, GIF, PNG frames,
+  sprite sheets or tilemaps at 1×–16× scale
 - **Automatic updates**: the installed app updates itself from GitHub
   Releases
 - **Native desktop app**: Windows installer, `.raster` files open with a
@@ -113,43 +123,46 @@ How the code fits together: [docs/architecture.md](docs/architecture.md).
 
 ## Using Raster
 
-| Action                              | Input                                   |
-| ----------------------------------- | --------------------------------------- |
-| Draw with primary / secondary       | Left / right click                      |
-| Pick a color                        | `Alt` + click, or the picker (`I`)      |
-| Straight line from last point       | `Shift` + click (pencil, eraser)        |
-| Snap lines and square shapes        | Hold `Shift` while dragging             |
-| Pan                                 | `Space` + drag, or middle mouse         |
-| Zoom at cursor                      | Mouse wheel                             |
-| Tools                               | `M` `Q` `W` `B` `E` `G` `L` `U` `O` `I` |
-| Move a selection                    | Drag inside it (selection tools)        |
-| Add to / subtract a selection       | `Shift` / `Ctrl` (lasso, wand)          |
-| Invert selection                    | `Ctrl+Shift+I`                          |
-| Cut / copy / paste                  | `Ctrl+X` / `Ctrl+C` / `Ctrl+V`          |
-| Select all / deselect               | `Ctrl+A` / `Ctrl+D`                     |
-| Play / pause animation              | `Enter`                                 |
-| Previous / next frame               | `←` / `→`                               |
-| New / duplicate frame               | `Alt+N` / `Alt+D`                       |
-| Duplicate as linked frame           | `Shift+Alt+D`                           |
-| New tag (named loop)                | `Alt+T`                                 |
-| Onion skin                          | `Shift+O`                               |
-| Tile mode / tile grid               | `Shift+T` / `Shift+G`                   |
-| Swap colors                         | `X`                                     |
-| Swap a palette color                | Double-click it                         |
-| Indexed color mode                  | `Shift+I`                               |
-| Browse palettes                     | `Ctrl+Alt+P`                            |
-| Hue/saturation / desaturate         | `Ctrl+U` / `Ctrl+Shift+U`               |
-| Group / ungroup layers              | `Ctrl+G` / `Ctrl+Shift+G`               |
-| Next / previous tab                 | `Ctrl+Tab` / `Ctrl+Shift+Tab`           |
-| Close tab                           | `Ctrl+W`                                |
-| Copy while dragging in the timeline | Hold `Ctrl`                             |
-| Flip selection or layer             | `Shift+H` / `Shift+V`                   |
-| Rotate / scale with handles         | `Ctrl+T`, then `Enter` / `Esc`          |
-| Sprite size (scale)                 | `Ctrl+Alt+I`                            |
-| Brush size                          | `[` and `]`                             |
-| Brush from selection / square       | `Ctrl+B` / `Ctrl+Shift+B`               |
-| Undo / redo                         | `Ctrl+Z` / `Ctrl+Shift+Z`               |
-| All shortcuts                       | `?`                                     |
+| Action                              | Input                                           |
+| ----------------------------------- | ----------------------------------------------- |
+| Draw with primary / secondary       | Left / right click                              |
+| Pick a color                        | `Alt` + click, or the picker (`I`)              |
+| Straight line from last point       | `Shift` + click (pencil, eraser)                |
+| Snap lines and square shapes        | Hold `Shift` while dragging                     |
+| Pan                                 | `Space` + drag, or middle mouse                 |
+| Zoom at cursor                      | Mouse wheel                                     |
+| Tools                               | `M` `Q` `W` `B` `E` `G` `L` `U` `O` `I` `S` `T` |
+| Move a selection                    | Drag inside it (selection tools)                |
+| Add to / subtract a selection       | `Shift` / `Ctrl` (lasso, wand)                  |
+| Invert selection                    | `Ctrl+Shift+I`                                  |
+| Cut / copy / paste                  | `Ctrl+X` / `Ctrl+C` / `Ctrl+V`                  |
+| Select all / deselect               | `Ctrl+A` / `Ctrl+D`                             |
+| Play / pause animation              | `Enter`                                         |
+| Previous / next frame               | `←` / `→`                                       |
+| New / duplicate frame               | `Alt+N` / `Alt+D`                               |
+| Duplicate as linked frame           | `Shift+Alt+D`                                   |
+| New tag (named loop)                | `Alt+T`                                         |
+| Onion skin                          | `Shift+O`                                       |
+| Tile mode / tile grid               | `Shift+T` / `Shift+G`                           |
+| Swap colors                         | `X`                                             |
+| Flip / turn the tile brush's tile   | `X` `Y` / `Z` (Tile brush)                      |
+| Pick a placed tile                  | `Alt` + click (Tile brush)                      |
+| Export / Export Again               | `Ctrl+Shift+E` / `Ctrl+Alt+E`                   |
+| Swap a palette color                | Double-click it                                 |
+| Indexed color mode                  | `Shift+I`                                       |
+| Browse palettes                     | `Ctrl+Alt+P`                                    |
+| Hue/saturation / desaturate         | `Ctrl+U` / `Ctrl+Shift+U`                       |
+| Group / ungroup layers              | `Ctrl+G` / `Ctrl+Shift+G`                       |
+| Next / previous tab                 | `Ctrl+Tab` / `Ctrl+Shift+Tab`                   |
+| Close tab                           | `Ctrl+W`                                        |
+| Copy while dragging in the timeline | Hold `Ctrl`                                     |
+| Flip selection or layer             | `Shift+H` / `Shift+V`                           |
+| Rotate / scale with handles         | `Ctrl+T`, then `Enter` / `Esc`                  |
+| Sprite size (scale)                 | `Ctrl+Alt+I`                                    |
+| Brush size                          | `[` and `]`                                     |
+| Brush from selection / square       | `Ctrl+B` / `Ctrl+Shift+B`                       |
+| Undo / redo                         | `Ctrl+Z` / `Ctrl+Shift+Z`                       |
+| All shortcuts                       | `?`                                             |
 
 On macOS, use `⌘` in place of `Ctrl`.
 
@@ -175,8 +188,10 @@ Done so far:
 - [x] Color and paint: color wheel, ramps, gradients, polygons, Adjust menu
 - [x] Documents and layers: tabs, layer groups, blend modes, reference layers,
       a layers × frames timeline
+- [x] Game development: tilemaps, slices, engine export, command-line export,
+      opening Aseprite files
 
-Next up: tilemaps, slices and engine export, then APNG/WebP export and a text tool. The full plan is in [docs/roadmap.md](docs/roadmap.md). Ideas and votes are
+Next up: APNG/WebP export, a text tool, in-betweening and tag playback direction. The full plan is in [docs/roadmap.md](docs/roadmap.md). Ideas and votes are
 welcome in the issue tracker.
 
 ## Privacy

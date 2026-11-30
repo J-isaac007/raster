@@ -9,7 +9,9 @@ import {
   type ToolId,
 } from '@editor/editor';
 import { TOOL_BY_ID } from '@editor/tools';
-import { Checkbox, Chip, IconButton, Select, Slider } from '../components';
+import { defaultCenter, defaultPivot } from '@core/slices';
+import { FLIP_D, FLIP_X, FLIP_Y, placeTile } from '@core/tilemap';
+import { Button, Checkbox, Chip, IconButton, Kbd, Select, Slider, TextInput } from '../components';
 import { useEditor, useEditorState } from '../editorContext';
 import { TransformOptions } from './TransformOptions';
 
@@ -72,6 +74,25 @@ export function ToolOptions() {
   }));
   const usesBrush = BRUSH_TOOLS.includes(s.tool);
   const isShape = SHAPE_TOOLS.includes(s.tool);
+
+  if (!s.transform && s.tool === 'slice') {
+    return (
+      <div className="options" role="toolbar" aria-label="Slice options">
+        <span className="tool-name">Slice</span>
+        <span className="divider" />
+        <SliceOptions />
+      </div>
+    );
+  }
+
+  if (!s.transform && s.tool === 'tile') {
+    return (
+      <div className="options" role="toolbar" aria-label="Tile brush options">
+        <span className="tool-name">Tile brush</span>
+        <TileOptions />
+      </div>
+    );
+  }
 
   if (s.transform) {
     return (
@@ -239,5 +260,165 @@ export function ToolOptions() {
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The picked slice's name, color, 9-slice center and pivot (Figma: Slices —
+ * tool, canvas and options). Edits are undoable; typing merges per field.
+ */
+function SliceOptions() {
+  const editor = useEditor();
+  const { slices, activeSliceId } = useEditorState((s) => ({
+    slices: s.slices,
+    activeSliceId: s.activeSliceId,
+  }));
+  const slice = slices.find((sl) => sl.id === activeSliceId);
+  if (!slice) {
+    return (
+      <span className="hint">
+        {slices.length
+          ? 'Click a slice to edit it, or drag to make a new one'
+          : 'Drag on the canvas to make a slice'}
+      </span>
+    );
+  }
+  const { id, ...rest } = slice;
+  const update = (patch: Partial<typeof rest>, mergeKey?: string) =>
+    editor.updateSlice(id, { ...rest, ...patch }, mergeKey);
+  const b = slice.bounds;
+  return (
+    <>
+      <label className="form-label" htmlFor="slice-name">
+        Name
+      </label>
+      <TextInput
+        id="slice-name"
+        compact
+        className="slice-name"
+        maxLength={60}
+        value={slice.name}
+        onChange={(e) => update({ name: e.target.value }, `slice-name:${id}`)}
+        onBlur={() => {
+          if (!slice.name.trim()) update({ name: 'Slice' });
+          editor.sealHistory();
+        }}
+      />
+      <label className="form-label" htmlFor="slice-color">
+        Color
+      </label>
+      <input
+        id="slice-color"
+        type="color"
+        className="slice-color"
+        value={slice.color}
+        onChange={(e) => update({ color: e.target.value }, `slice-color:${id}`)}
+        onBlur={() => editor.sealHistory()}
+      />
+      <Checkbox
+        label="9-slice"
+        title="Mark the part that stretches (the dashed box on the canvas)"
+        checked={!!slice.center}
+        onChange={(on) => update({ center: on ? defaultCenter(b.w, b.h) : null })}
+      />
+      <Checkbox
+        label="Pivot"
+        title="A point for the engine to anchor on (the crosshair on the canvas)"
+        checked={!!slice.pivot}
+        onChange={(on) => update({ pivot: on ? defaultPivot(b.w, b.h) : null })}
+      />
+      <span className="mono hint">
+        {b.x}, {b.y} · {b.w} × {b.h}
+      </span>
+      <Button variant="ghost" onClick={() => editor.deleteSlice(id)}>
+        Delete slice
+      </Button>
+    </>
+  );
+}
+
+/** The tile brush's tile as it will land (flips applied), scaled up crisply. */
+function TileBrushThumb({
+  tile,
+  flags,
+  width,
+  height,
+}: {
+  tile: Uint32Array;
+  flags: number;
+  width: number;
+  height: number;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const img = new ImageData(width, height);
+    new Uint32Array(img.data.buffer).set(placeTile(tile, flags, width, height));
+    canvas.getContext('2d')!.putImageData(img, 0, 0);
+  }, [tile, flags, width, height]);
+  const k = 24 / Math.max(width, height);
+  return (
+    <canvas
+      ref={ref}
+      width={width}
+      height={height}
+      className="brush-thumb canvas-bg"
+      style={{ width: Math.round(width * k), height: Math.round(height * k) }}
+      aria-hidden="true"
+    />
+  );
+}
+
+/**
+ * The tile brush's tile and its flips (Figma: Tilemaps — tile brush options
+ * bar). X, Y and Z do the same from the keyboard.
+ */
+function TileOptions() {
+  const editor = useEditor();
+  const { brush } = useEditorState((s) => ({ brush: s.tileBrush, revision: s.revision }));
+  const tileset = editor.activeTileset;
+  if (!tileset) {
+    return (
+      <span className="hint">Pick a tilemap layer, or make one with Layer › New Tilemap Layer</span>
+    );
+  }
+  const tile = tileset.tiles[brush.tile];
+  const turned = (brush.flags & FLIP_D) !== 0;
+  const chips: [string, string, 'flipX' | 'flipY' | 'rotate', boolean][] = [
+    ['Flip X', 'X', 'flipX', !turned && (brush.flags & FLIP_X) !== 0],
+    ['Flip Y', 'Y', 'flipY', !turned && (brush.flags & FLIP_Y) !== 0],
+    ['Turn', 'Z', 'rotate', turned],
+  ];
+  return (
+    <>
+      {tile ? (
+        <>
+          <TileBrushThumb
+            tile={tile}
+            flags={brush.flags}
+            width={tileset.tileWidth}
+            height={tileset.tileHeight}
+          />
+          <span className="hint">Tile {brush.tile + 1}</span>
+        </>
+      ) : (
+        <span className="hint">Pick a tile in the Tileset panel</span>
+      )}
+      <span className="divider" />
+      {chips.map(([label, key, kind, on]) => (
+        <span key={kind} className="tile-flip">
+          <Chip pressed={on} onClick={() => editor.transformBrush(kind)}>
+            {label}
+          </Chip>
+          <Kbd>{key}</Kbd>
+        </span>
+      ))}
+      {brush.flags !== 0 && (
+        <Button className="compact" onClick={() => editor.resetBrushFlags()}>
+          Reset
+        </Button>
+      )}
+    </>
   );
 }

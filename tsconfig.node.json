@@ -18,14 +18,18 @@
     "allowImportingTsExtensions": true,
     "types": ["node"],
     "paths": {
-      "@shared/*": ["./src/shared/*"]
+      "@shared/*": ["./src/shared/*"],
+      "@core/*": ["./src/renderer/src/core/*"]
     }
   },
   "include": [
     "src/main",
+    "src/renderer/src/core",
     "src/preload",
     "src/shared",
     "electron.vite.config.ts",
     "vitest.config.ts"
-  ]
+  ],
+  // Core is shared with the command-line export (src/main/cli*); its tests run in vitest.
+  "exclude": ["src/renderer/src/core/**/*.test.ts"]
 }

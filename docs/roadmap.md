@@ -7,21 +7,14 @@ change; versions are targets, not promises. Ideas and votes are welcome in the
 
 Raster stays free, offline and private: no accounts, no cloud, no telemetry.
 
-## 0.9: Game development
-
-- Tilemap layers and tilesets
-- Slices with 9-slice and pivot points, exported with the data
-- Export presets: per tag, every frame as its own PNG, packed sheets, and the
-  JSON formats Godot, Unity and Phaser read
-- Open Aseprite files (`.ase`, `.aseprite`), and later save them
-- Command-line export for build scripts
-
 ## 0.10: Animation and output
 
 - APNG and animated WebP export
 - Text tool with pixel fonts
 - In-betweening help: move or rotate between two frames
 - Tag playback direction (forward, reverse, ping-pong) and loop counts
+- Save Aseprite files
+- More engine formats: Unity sprite data and Tiled maps
 
 ## 1.0: Everywhere
 
@@ -53,3 +46,7 @@ Raster stays free, offline and private: no accounts, no cloud, no telemetry.
 - 0.8: tabs for several sprites; layer groups; blend modes; reference layers;
   per-cel opacity; a layers × frames timeline (pick, drag, copy, scrub);
   onion skin range, tint and opacity
+- 0.9: tilemap layers with a tile brush and Tileset panel; slices with 9-slice
+  centers and pivots; export presets (per tag, PNG frames, packed sheets,
+  JSON array/hash, Godot SpriteFrames, tilemaps); command-line export;
+  opening Aseprite files

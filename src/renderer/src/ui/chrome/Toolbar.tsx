@@ -3,6 +3,8 @@ import {
   Circle,
   Contrast,
   Eraser,
+  Frame,
+  Grid2x2,
   LassoSelect,
   PaintBucket,
   Pencil,
@@ -34,6 +36,8 @@ const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   polygon: Pentagon,
   gradient: Blend,
   picker: Pipette,
+  slice: Frame,
+  tile: Grid2x2,
 };
 
 /** Selection, painting, shapes, then the picker, with a rule between groups. */
@@ -41,7 +45,7 @@ const GROUPS: ToolId[][] = [
   ['select', 'lasso', 'wand'],
   ['pencil', 'eraser', 'shade', 'fill'],
   ['line', 'rect', 'ellipse', 'polygon', 'gradient'],
-  ['picker'],
+  ['picker', 'slice', 'tile'],
 ];
 
 export function Toolbar() {

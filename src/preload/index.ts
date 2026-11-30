@@ -21,6 +21,7 @@ const listen = <C extends keyof EventChannels>(channel: C, listener: EventChanne
 const api: RasterApi = {
   openFile: (options) => invoke('file:open', options),
   saveFile: (options) => invoke('file:save', options),
+  saveFiles: (options) => invoke('file:saveMany', options),
   setDirty: (dirty) => send('doc:dirty', dirty),
   checkForUpdates: (manual) => invoke('update:check', { manual }),
   getUpdateStatus: () => invoke('update:state'),

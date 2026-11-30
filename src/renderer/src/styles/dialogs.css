@@ -470,3 +470,17 @@
 .ramp-hex.is-base {
   color: var(--text);
 }
+
+/* ---- export (Figma: Dialog / Export (0.9)) */
+
+.dialog.dialog-export {
+  width: min(600px, calc(100vw - 32px));
+}
+
+.export-output {
+  overflow-wrap: anywhere;
+}
+
+.export-remember {
+  margin-top: var(--space-lg);
+}

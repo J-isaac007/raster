@@ -14,6 +14,8 @@ import {
   AboutDialog,
   CanvasSizeDialog,
   CelPropertiesDialog,
+  DeleteTileDialog,
+  TilemapDialog,
   DropShadowDialog,
   ExportDialog,
   GridDialog,
@@ -35,6 +37,7 @@ import { ColorPanel } from './panels/ColorPanel';
 import { LayersPanel } from './panels/LayersPanel';
 import { PalettePanel } from './panels/PalettePanel';
 import { ReferencePanel } from './panels/ReferencePanel';
+import { TilesetPanel } from './panels/TilesetPanel';
 import { Timeline } from './timeline/Timeline';
 import { CommandPalette } from './screens/CommandPalette';
 import { Welcome } from './screens/Welcome';
@@ -165,6 +168,7 @@ export function App({ docs, welcome: startOnWelcome }: { docs: Documents; welcom
                   <PalettePanel onBrowse={() => openDialog('palettes')} />
                   <ReferencePanel />
                   <LayersPanel />
+                  <TilesetPanel onDeleteTile={() => openDialog('deleteTile')} />
                 </aside>
               </div>
               <Timeline />
@@ -191,6 +195,9 @@ export function App({ docs, welcome: startOnWelcome }: { docs: Documents; welcom
         {dialog === 'outline' && <OutlineDialog onClose={close} />}
         {dialog === 'dropShadow' && <DropShadowDialog onClose={close} />}
         {dialog === 'celProperties' && <CelPropertiesDialog onClose={close} />}
+        {dialog === 'newTilemap' && <TilemapDialog mode="new" onClose={close} />}
+        {dialog === 'convertTilemap' && <TilemapDialog mode="convert" onClose={close} />}
+        {dialog === 'deleteTile' && <DeleteTileDialog onClose={close} />}
         {dialog === 'paletteColor' && (
           <PaletteColorDialog
             index={editor.getState().palette.indexOf(editor.getState().primary)}

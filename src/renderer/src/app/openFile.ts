@@ -1,4 +1,6 @@
+import { isAsepriteData, isAsepriteFile, parseAseprite } from '@core/aseprite';
 import { FILE_EXTENSION, FormatError } from '@core/format';
+import { inflate } from '@platform/compress';
 import { clampSpriteSize } from '@core/sprite';
 import type { PickedFile } from '@platform/desktop';
 import { baseName, newFileRef, openProjectFile } from '@platform/files';
@@ -21,13 +23,18 @@ export async function openRecent(docs: Documents, path: string, name: string): P
 }
 
 /**
- * Opens a `.raster` project or an image in a tab of its own (or switches to
- * its tab if it's already open). Palette files are imported into My palettes
- * and applied to the active sprite instead.
+ * Opens a `.raster` project, an Aseprite file (as an unsaved copy) or an image
+ * in a tab of its own (or switches to its tab if it's already open). Palette
+ * files are imported into My palettes and applied to the active sprite instead.
  */
 export async function openAnyFile(docs: Documents, file: PickedFile): Promise<void> {
   const notify = (message: string) => docs.active().editor.notify(message);
-  if (isPaletteFile(file.name)) {
+  // .ase is both Aseprite's sprite format and Adobe's swatch format: look inside.
+  const asepriteBytes = isAsepriteFile(file.name) ? new Uint8Array(await file.arrayBuffer()) : null;
+  const aseprite =
+    asepriteBytes !== null &&
+    (file.name.toLowerCase().endsWith('.aseprite') || isAsepriteData(asepriteBytes));
+  if (!aseprite && isPaletteFile(file.name)) {
     await importPaletteFile(docs.active().editor, file, { apply: true });
     return;
   }
@@ -44,6 +51,20 @@ export async function openAnyFile(docs: Documents, file: PickedFile): Promise<vo
         (editor) =>
           editor.load(sprite, { palette, indexed, recentColors, fileName: baseName(file.name) }),
         ref,
+      );
+    } else if (aseprite) {
+      const { project, notes } = await parseAseprite(asepriteBytes, inflate);
+      const { sprite, palette, indexed } = project;
+      docs.open(
+        (editor) =>
+          editor.load(sprite, { palette, indexed, fileName: baseName(file.name), dirty: true }),
+        newFileRef(),
+      );
+      // Saving makes a .raster; the Aseprite file is never written.
+      notify(
+        notes.length
+          ? `Opened ${file.name} as a copy: ${notes.join('; ')}`
+          : `Opened ${file.name} as a copy; Save makes a .raster`,
       );
     } else if (file.type.startsWith('image/')) {
       const sprite = await imageFileToSprite(file);

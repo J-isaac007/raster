@@ -93,9 +93,35 @@ export interface FileRef {
   path: string | null;
   /** Browser (development): a File System Access handle. */
   handle: SaveFileHandle | null;
+  /** The folder this document last exported to (Export Again writes there). */
+  exportFolder: string | null;
 }
 
-export const newFileRef = (path: string | null = null): FileRef => ({ path, handle: null });
+export const newFileRef = (path: string | null = null): FileRef => ({
+  path,
+  handle: null,
+  exportFolder: null,
+});
+
+/**
+ * Writes export files into one folder: `folder` if Raster chose it before,
+ * else one the user picks. In a browser each file downloads instead.
+ * Resolves to the folder (null in a browser) and the names written, or null
+ * if cancelled.
+ */
+export async function saveExportFiles(
+  files: { name: string; bytes: Uint8Array }[],
+  folder: string | null,
+): Promise<{ folder: string | null; written: string[] } | null> {
+  if (desktop) {
+    return desktop.saveFiles({
+      folder,
+      files: files.map((f) => ({ name: f.name, data: f.bytes })),
+    });
+  }
+  for (const f of files) downloadBlob(new Blob([f.bytes as BlobPart]), f.name);
+  return { folder: null, written: files.map((f) => f.name) };
+}
 
 /**
  * Saves a project. Ctrl+S overwrites the open file; Save As (or a new

@@ -1,4 +1,5 @@
 import { mapCels, resizePixels, showFrame, uniqueCels, type Surface } from '@core/sprite';
+import { markStale } from '@core/tilemap';
 import { contentBounds, rotateQuarter, scaleNearest } from '@core/transform';
 import type { EditorCore } from './core';
 import type { EditorView } from './view';
@@ -28,6 +29,8 @@ export class EditorGeometry {
     const oldCels = layers.map((l) => l.cels);
     // Linked cels share a buffer: mapCels transforms each once and keeps the links.
     const newCels = layers.map((l) => mapCels(l.cels, (pixels) => fn({ ...before, pixels })));
+    // Tilemap cels moved as a whole: cut them into tiles again (on record).
+    layers.forEach((l, i) => l.tilesetId && newCels[i].forEach(markStale));
     const apply = (w: number, h: number, cels: Uint32Array[][]) => {
       sprite.width = w;
       sprite.height = h;

@@ -224,6 +224,11 @@ function LayerHead({ row, active }: { row: Row; active: boolean }) {
           REF
         </span>
       )}
+      {l.tilesetId && (
+        <span className="layer-badge" title="Tilemap layer: drawn with tiles from its tileset">
+          TILES
+        </span>
+      )}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { markStale } from '@core/tilemap';
 import { TRANSPARENT } from '@core/color';
 import { applyPatch, diffPixels } from '@core/history';
 import {
@@ -298,6 +299,9 @@ export class EditorSelection {
     if (whole) {
       const { width, height } = this.core.sprite;
       this.core.stage({ selection: { x: 0, y: 0, width, height } });
+      // A whole tilemap layer turned or flipped is cut into tiles again, not painted over.
+      const layer = this.core.activeLayer;
+      if (layer.tilesetId) markStale(layer.pixels);
     }
     if (!this.liftSelection()) {
       if (whole) this.core.stage({ selection: null });

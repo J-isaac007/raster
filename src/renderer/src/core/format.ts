@@ -1,22 +1,35 @@
-import { celOpacity, setCelOpacity } from './cels';
+import { celOpacity, celTiles, setCelOpacity, setCelTiles } from './cels';
 import { fromHex, isBlendMode, toHex, type BlendMode, type Color } from './color';
 import {
   assertValidSize,
   createGroup,
   createLayer,
   DEFAULT_FRAME_MS,
+  newId,
   type Group,
   type Sprite,
 } from './sprite';
+import { sanitizeExportPreset } from './exportPreset';
 import { pruneGroups } from './groups';
+import { MAX_SLICES, sanitizeSlice, type Slice } from './slices';
 import { cleanTag, type Tag } from './tags';
+import {
+  cellTile,
+  clampTileSize,
+  createTileset,
+  gridOf,
+  MAX_TILES,
+  reconcileTilemaps,
+  renderTilemaps,
+  type Tileset,
+} from './tilemap';
 
 /**
  * The `.raster` project format: UTF-8 JSON. Cel pixels are raw RGBA bytes,
  * row-major from the top-left, base64 encoded. See docs/file-format.md.
  */
 export const FILE_EXTENSION = '.raster';
-export const FORMAT_VERSION = 6;
+export const FORMAT_VERSION = 7;
 export const MAX_RECENT_COLORS = 16;
 export const MAX_FRAMES = 1000;
 
@@ -31,14 +44,32 @@ interface LayerJson {
   reference?: boolean;
   /** v6+. Index into `groups`, or null/absent at the top level. */
   group?: number | null;
+  /** v7+. A tilemap layer: index into `tilesets`. */
+  tileset?: number;
   /**
    * v2+: one entry per frame. v3: `{ link: n }` reuses frame n's cel (an
    * earlier frame of the same layer). v6: `{ data, opacity }` is a cel with
-   * its own opacity.
+   * its own opacity. v7: a tilemap cel adds `tiles` (its cells as base64
+   * little-endian uint32, Tiled-style values) and `columns`.
    */
-  cels?: (string | { link: number } | { data: string; opacity: number })[];
+  cels?: (string | { link: number } | CelJson)[];
   /** v1: the only image. */
   data?: string;
+}
+
+interface CelJson {
+  data: string;
+  opacity?: number;
+  tiles?: string;
+  columns?: number;
+}
+
+interface TilesetJson {
+  name: string;
+  tileWidth: number;
+  tileHeight: number;
+  /** Each tile's pixels, raw RGBA bytes, base64. */
+  tiles: string[];
 }
 
 interface RasterFileJson {
@@ -55,8 +86,14 @@ interface RasterFileJson {
   colorMode?: 'rgb' | 'indexed';
   /** v5+. Recently used drawing colors, newest first. */
   recentColors?: string[];
+  /** v7+. Slices (bounds in sprite pixels; center and pivot relative to them). */
+  slices?: unknown[];
+  /** v7+. Remembered export settings (Export Again, the command line). */
+  export?: unknown;
   /** v6+. Layer groups; `parent` is an index into this list. */
   groups?: GroupJson[];
+  /** v7+. Tilesets for tilemap layers. */
+  tilesets?: TilesetJson[];
   layers: LayerJson[];
 }
 
@@ -99,8 +136,35 @@ function fromBase64(text: string): Uint8Array {
   return bytes;
 }
 
+const bytesOf = (a: Uint32Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+
+/** Reads base64 uint32 data of exactly `count` values, or null. */
+function uint32s(text: unknown, count: number): Uint32Array | null {
+  if (typeof text !== 'string') return null;
+  const bytes = fromBase64(text);
+  if (bytes.length !== count * 4) return null;
+  const out = new Uint32Array(count);
+  new Uint8Array(out.buffer).set(bytes);
+  return out;
+}
+
+function parseTilesets(list: unknown): Tileset[] {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 256).map((t: Partial<TilesetJson> | null, i) => {
+    const tw = clampTileSize(Number(t?.tileWidth));
+    const th = clampTileSize(Number(t?.tileHeight));
+    const tileset = createTileset(String(t?.name ?? `Tileset ${i + 1}`), tw, th);
+    tileset.tiles = (Array.isArray(t?.tiles) ? t.tiles : [])
+      .slice(0, MAX_TILES)
+      .map((data) => uint32s(data, tw * th))
+      .filter((tile): tile is Uint32Array => tile !== null);
+    return tileset;
+  });
+}
+
 export function serializeProject({ sprite, palette, indexed, recentColors }: Project): string {
   const groupIndex = new Map(sprite.groups.map((g, i) => [g.id, i]));
+  const tilesetIndex = new Map(sprite.tilesets.map((t, i) => [t.id, i]));
   const file: RasterFileJson = {
     format: 'raster',
     version: FORMAT_VERSION,
@@ -111,6 +175,18 @@ export function serializeProject({ sprite, palette, indexed, recentColors }: Pro
     tags: sprite.tags.map(({ name, from, to }) => ({ name, from, to })),
     colorMode: indexed ? 'indexed' : 'rgb',
     recentColors: (recentColors ?? []).map((c) => toHex(c)),
+    ...(sprite.exportPreset ? { export: sprite.exportPreset } : {}),
+    ...(sprite.slices.length
+      ? {
+          slices: sprite.slices.map(({ name, color, bounds, center, pivot }) => ({
+            name,
+            color,
+            bounds,
+            center,
+            pivot,
+          })),
+        }
+      : {}),
     groups: sprite.groups.map((g) => ({
       name: g.name,
       parent: g.parentId ? (groupIndex.get(g.parentId) ?? null) : null,
@@ -119,22 +195,45 @@ export function serializeProject({ sprite, palette, indexed, recentColors }: Pro
       blendMode: g.blendMode,
       collapsed: g.collapsed,
     })),
-    layers: sprite.layers.map((l) => ({
-      name: l.name,
-      visible: l.visible,
-      locked: l.locked,
-      opacity: l.opacity,
-      blendMode: l.blendMode,
-      reference: l.reference,
-      group: l.groupId ? (groupIndex.get(l.groupId) ?? null) : null,
-      cels: l.cels.map((c, f) => {
-        const first = l.cels.indexOf(c);
-        if (first < f) return { link: first };
-        const data = toBase64(new Uint8Array(c.buffer, c.byteOffset, c.byteLength));
-        const opacity = celOpacity(c);
-        return opacity === 1 ? data : { data, opacity };
-      }),
-    })),
+    ...(sprite.tilesets.length
+      ? {
+          tilesets: sprite.tilesets.map((t) => ({
+            name: t.name,
+            tileWidth: t.tileWidth,
+            tileHeight: t.tileHeight,
+            tiles: t.tiles.map((tile) => toBase64(bytesOf(tile))),
+          })),
+        }
+      : {}),
+    layers: sprite.layers.map((l) => {
+      const tileset = l.tilesetId !== undefined ? tilesetIndex.get(l.tilesetId) : undefined;
+      return {
+        name: l.name,
+        visible: l.visible,
+        locked: l.locked,
+        opacity: l.opacity,
+        blendMode: l.blendMode,
+        reference: l.reference,
+        group: l.groupId ? (groupIndex.get(l.groupId) ?? null) : null,
+        ...(tileset !== undefined ? { tileset } : {}),
+        cels: l.cels.map((c, f) => {
+          const first = l.cels.indexOf(c);
+          if (first < f) return { link: first };
+          const data = toBase64(bytesOf(c));
+          const opacity = celOpacity(c);
+          const tiles = tileset !== undefined ? celTiles(c) : undefined;
+          if (tiles && tiles.tilesetId === l.tilesetId) {
+            return {
+              data,
+              ...(opacity === 1 ? {} : { opacity }),
+              tiles: toBase64(bytesOf(tiles.cells)),
+              columns: tiles.columns,
+            };
+          }
+          return opacity === 1 ? data : { data, opacity };
+        }),
+      };
+    }),
   };
   return JSON.stringify(file);
 }
@@ -210,6 +309,7 @@ export function parseProject(text: string): Project {
   }
 
   const groups = parseGroups(json.version >= 6 ? json.groups : undefined);
+  const tilesets = parseTilesets(json.version >= 7 ? json.tilesets : undefined);
 
   const layers = json.layers.map((l, i) => {
     const layer = createLayer(width, height, String(l.name ?? `Layer ${i + 1}`), frames.length);
@@ -217,12 +317,15 @@ export function parseProject(text: string): Project {
     if (!Array.isArray(cels) || cels.length !== frames.length) {
       throw new FormatError(`Layer "${layer.name}" needs one cel per frame.`);
     }
+    const tileset = Number.isInteger(l.tileset) ? tilesets[l.tileset as number] : undefined;
+    if (tileset) layer.tilesetId = tileset.id;
     cels.forEach((entry, f) => {
       let data = entry;
       let opacity = 1;
       if (typeof entry === 'object' && entry !== null && 'data' in entry) {
         data = entry.data;
         opacity = Number(entry.opacity);
+        if (tileset) readCelTiles(layer.cels[f], entry, tileset, width, height);
       } else if (typeof entry === 'object' && entry !== null) {
         const link = (entry as { link: number }).link;
         if (!Number.isInteger(link) || link < 0 || link >= f) {
@@ -263,10 +366,52 @@ export function parseProject(text: string): Project {
     .filter((c, i, all): c is Color => c !== null && all.indexOf(c) === i)
     .slice(0, MAX_RECENT_COLORS);
 
+  const sprite: Sprite = withPrunedGroups({
+    width,
+    height,
+    layers,
+    groups,
+    frames,
+    tags,
+    tilesets,
+    slices: (json.version >= 7 && Array.isArray(json.slices) ? json.slices : [])
+      .map((s) => sanitizeSlice(s, newId()))
+      .filter((s): s is Slice => s !== null)
+      .slice(0, MAX_SLICES),
+    ...(json.version >= 7 && json.export
+      ? { exportPreset: sanitizeExportPreset(json.export) }
+      : {}),
+  });
+  // The cells are what counts: draw them, then cut any cel saved without
+  // usable cells into tiles.
+  renderTilemaps(sprite);
+  reconcileTilemaps(sprite);
+  sprite.layers.forEach((l) => (l.pixels = l.cels[0]));
+
   return {
-    sprite: withPrunedGroups({ width, height, layers, groups, frames, tags }),
+    sprite,
     palette,
     indexed: json.colorMode === 'indexed',
     recentColors,
   };
+}
+
+/** Reads a v7 tilemap cel's cells; values pointing past the tileset become empty. */
+function readCelTiles(
+  cel: Uint32Array,
+  entry: CelJson,
+  tileset: Tileset,
+  width: number,
+  height: number,
+): void {
+  const { columns, rows } = gridOf(width, height, tileset);
+  if (entry.columns !== columns) return;
+  const cells = uint32s(entry.tiles, columns * rows);
+  if (!cells) return;
+  const count = tileset.tiles.length;
+  for (let i = 0; i < cells.length; i++) {
+    const t = cellTile(cells[i]);
+    if (t < 0 || t >= count) cells[i] = 0;
+  }
+  setCelTiles(cel, { tilesetId: tileset.id, columns, cells });
 }

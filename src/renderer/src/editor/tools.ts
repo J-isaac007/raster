@@ -26,6 +26,7 @@ export interface ToolEvent {
   shift: boolean;
   /** Ctrl (Cmd on macOS) held. */
   ctrl?: boolean;
+  alt?: boolean;
 }
 
 export interface Tool {
@@ -384,5 +385,46 @@ export const TOOLS: Tool[] = [
     },
   },
 ];
+
+/**
+ * Tile brush (tilemap layers): stamps the picked tile, with its flips, into
+ * the cells it drags over. Right button clears cells; Alt-click picks the tile
+ * under the cursor.
+ */
+function tileTool(): Tool {
+  let last: { x: number; y: number } | null = null;
+  let clear = false;
+  return {
+    id: 'tile',
+    label: 'Tile Brush',
+    shortcut: 'T',
+    down(ed, e) {
+      last = null;
+      if (e.alt) {
+        ed.pickTile(e.x, e.y);
+        return;
+      }
+      if (!ed.beginTiles()) return;
+      clear = e.button === 2;
+      ed.stampTile(e.x, e.y, clear);
+      last = { x: e.x, y: e.y };
+    },
+    move(ed, e) {
+      if (!last || !ed.stroking) return;
+      plotLine(last.x, last.y, e.x, e.y, (x, y) => ed.stampTile(x, y, clear));
+      last = { x: e.x, y: e.y };
+    },
+    up(ed) {
+      if (last) ed.endTiles(clear ? 'Clear Tiles' : 'Place Tiles');
+      last = null;
+    },
+  };
+}
+
+TOOLS.push(tileTool());
+
+// The slice tool's drags (create, move, resize, 9-slice center, pivot) need
+// screen-space hit testing, so the canvas handles them (ui/canvas).
+TOOLS.push({ id: 'slice', label: 'Slice', shortcut: 'S', down() {}, move() {}, up() {} });
 
 export const TOOL_BY_ID = Object.fromEntries(TOOLS.map((t) => [t.id, t])) as Record<ToolId, Tool>;

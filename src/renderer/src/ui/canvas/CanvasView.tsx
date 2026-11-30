@@ -1,7 +1,17 @@
+import { placeTile } from '@core/tilemap';
 import { brushOrigin, brushPixelColor } from '@core/brush';
 import { useEffect, useRef } from 'react';
 import { selectionOutline, type Edge } from '@core/mask';
 import { selectionContains, type Selection } from '@core/raster';
+import {
+  dragSlice,
+  hitSlice,
+  sliceRectFrom,
+  type Slice,
+  type SliceHit,
+  type SlicePart,
+  type SliceRect,
+} from '@core/slices';
 import { composite } from '@core/sprite';
 import {
   boxCorners,
@@ -112,7 +122,11 @@ function makeChecker(ctx: CanvasRenderingContext2D): CanvasPattern {
   return ctx.createPattern(tile, 'repeat')!;
 }
 
-const modifiers = (e: PointerEvent) => ({ shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey });
+const modifiers = (e: PointerEvent) => ({
+  shift: e.shiftKey,
+  ctrl: e.ctrlKey || e.metaKey,
+  alt: e.altKey,
+});
 
 /** A drag on the transform box. Points are in sprite pixels, fractions kept. */
 interface TransformGesture {
@@ -129,8 +143,41 @@ interface TransformGesture {
   alt: boolean;
 }
 
+/** A drag with the slice tool on a slice's body, handle, 9-slice center or pivot. */
+interface SliceGesture {
+  kind: 'slice';
+  pointerId: number;
+  id: string;
+  part: SlicePart;
+  start: Slice;
+  x0: number;
+  y0: number;
+  /** Merges the drag's edits into one undo step. */
+  key: string;
+}
+
+const SLICE_CURSORS: Record<SlicePart, string> = {
+  move: 'move',
+  n: 'ns-resize',
+  s: 'ns-resize',
+  e: 'ew-resize',
+  w: 'ew-resize',
+  ne: 'nesw-resize',
+  sw: 'nesw-resize',
+  nw: 'nwse-resize',
+  se: 'nwse-resize',
+  'center-n': 'row-resize',
+  'center-s': 'row-resize',
+  'center-e': 'col-resize',
+  'center-w': 'col-resize',
+  pivot: 'grab',
+};
+
 type Gesture =
   | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
+  | SliceGesture
+  /** Dragging out a new slice; `rect` is null until the pointer moves. */
+  | { kind: 'sliceNew'; pointerId: number; ax: number; ay: number; rect: SliceRect | null }
   | { kind: 'tool'; pointerId: number; tool: Tool; button: number }
   | TransformGesture;
 
@@ -166,6 +213,9 @@ export function CanvasView() {
     let antsTimer = 0;
     /** What the pointer is over on the transform box, while no button is held. */
     let hover: TransformHit | null = null;
+    /** What the pointer is over with the slice tool, while no button is held. */
+    let sliceHover: SliceHit | null = null;
+    let sliceDrags = 0;
     /** Outline of the last drawn selection; recomputed when it changes. */
     let outline: { selection: Selection | null; edges: Edge[] } = { selection: null, edges: [] };
 
@@ -174,6 +224,10 @@ export function CanvasView() {
     let brushSource: unknown = null;
     let brushModeShown = '';
     let brushColorShown = -1;
+
+    // The tile brush's ghost: the picked tile with its flips, redrawn when it changes.
+    const ghost = document.createElement('canvas');
+    let ghostKey = '';
 
     const draw = () => {
       frame = 0;
@@ -364,6 +418,60 @@ export function CanvasView() {
         ctx.stroke();
       }
 
+      // A tilemap layer shows its tile grid; with the tile brush, the tile it would place.
+      const tileset = editor.activeTileset;
+      if (tileset) {
+        const { tileWidth: tw, tileHeight: th } = tileset;
+        if (!s.showTileGrid || s.tileGrid.width !== tw || s.tileGrid.height !== th) {
+          ctx.beginPath();
+          for (let x = 0; x <= s.width; x += tw) {
+            const px = Math.round(ox + x * z) + 0.5;
+            ctx.moveTo(px, oy);
+            ctx.lineTo(px, oy + h);
+          }
+          for (let y = 0; y <= s.height; y += th) {
+            const py = Math.round(oy + y * z) + 0.5;
+            ctx.moveTo(ox, py);
+            ctx.lineTo(ox + w, py);
+          }
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+          ctx.stroke();
+        }
+        const c = s.cursor;
+        if (s.tool === 'tile' && c && c.x >= 0 && c.y >= 0 && c.x < s.width && c.y < s.height) {
+          const cx = Math.floor(c.x / tw) * tw;
+          const cy = Math.floor(c.y / th) * th;
+          const tile = tileset.tiles[s.tileBrush.tile];
+          if (tile) {
+            const key = [tileset.id, s.tileBrush.tile, s.tileBrush.flags, s.revision].join(':');
+            if (key !== ghostKey) {
+              ghostKey = key;
+              ghost.width = tw;
+              ghost.height = th;
+              const img = new ImageData(tw, th);
+              new Uint32Array(img.data.buffer).set(placeTile(tile, s.tileBrush.flags, tw, th));
+              ghost.getContext('2d')!.putImageData(img, 0, 0);
+            }
+            ctx.save();
+            ctx.globalAlpha = 0.6;
+            ctx.drawImage(ghost, ox + cx * z, oy + cy * z, tw * z, th * z);
+            ctx.restore();
+          }
+          ctx.save();
+          ctx.setLineDash([4 * dpr, 3 * dpr]);
+          ctx.lineWidth = Math.max(1, dpr);
+          ctx.strokeStyle = 'rgba(91, 140, 255, 0.95)';
+          ctx.strokeRect(
+            Math.round(ox + cx * z) + 0.5,
+            Math.round(oy + cy * z) + 0.5,
+            Math.round(tw * z),
+            Math.round(th * z),
+          );
+          ctx.restore();
+        }
+      }
+
       if (s.mirrorX || s.mirrorY) {
         ctx.save();
         ctx.setLineDash([6 * dpr, 4 * dpr]);
@@ -459,6 +567,94 @@ export function CanvasView() {
         ctx.restore();
       }
 
+      // Slices: outlines and name tags; the picked one gets handles, its
+      // 9-slice center (dashed) and pivot (crosshair) while the slice tool is on.
+      const draft = gesture?.kind === 'sliceNew' ? gesture.rect : null;
+      if ((s.showSlices || s.tool === 'slice') && (s.slices.length || draft)) {
+        const line = Math.max(1, Math.floor(dpr));
+        const px = (v: number) => Math.round(v) + 0.5;
+        const box = (r: SliceRect, ox2 = 0, oy2 = 0) => ({
+          x: px(ox + (r.x + ox2) * z),
+          y: px(oy + (r.y + oy2) * z),
+          w: Math.round(r.w * z) - 1,
+          h: Math.round(r.h * z) - 1,
+        });
+        ctx.save();
+        ctx.font = `500 ${Math.round(10 * dpr)}px Inter, system-ui, sans-serif`;
+        ctx.textBaseline = 'middle';
+        for (const slice of s.slices) {
+          const active = s.tool === 'slice' && slice.id === s.activeSliceId;
+          const r = box(slice.bounds);
+          ctx.lineWidth = active ? 2 * line : line;
+          ctx.strokeStyle = slice.color;
+          ctx.strokeRect(r.x, r.y, r.w, r.h);
+          // Name tag above the top-left corner.
+          const tagH = Math.round(16 * dpr);
+          const tagW = Math.ceil(ctx.measureText(slice.name).width) + Math.round(8 * dpr);
+          ctx.fillStyle = slice.color;
+          ctx.fillRect(r.x - 0.5, r.y - 0.5 - tagH - Math.round(2 * dpr), tagW, tagH);
+          ctx.fillStyle = '#141419';
+          ctx.fillText(
+            slice.name,
+            r.x - 0.5 + Math.round(4 * dpr),
+            r.y - 0.5 - tagH / 2 - Math.round(2 * dpr),
+          );
+          if (!active) continue;
+          if (slice.center) {
+            const c = box(slice.center, slice.bounds.x, slice.bounds.y);
+            ctx.setLineDash([6 * dpr, 4 * dpr]);
+            ctx.lineWidth = line;
+            ctx.strokeRect(c.x, c.y, c.w, c.h);
+            ctx.setLineDash([]);
+          }
+          const size = Math.round(HANDLE_PX * dpr);
+          ctx.lineWidth = line;
+          for (const [hx, hy] of [
+            [0, 0],
+            [0.5, 0],
+            [1, 0],
+            [0, 0.5],
+            [1, 0.5],
+            [0, 1],
+            [0.5, 1],
+            [1, 1],
+          ]) {
+            const x = Math.round(ox + (slice.bounds.x + hx * slice.bounds.w) * z - size / 2) + 0.5;
+            const y = Math.round(oy + (slice.bounds.y + hy * slice.bounds.h) * z - size / 2) + 0.5;
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(x, y, size - 1, size - 1);
+            ctx.strokeRect(x, y, size - 1, size - 1);
+          }
+          if (slice.pivot) {
+            const cx = ox + (slice.bounds.x + slice.pivot.x) * z;
+            const cy = oy + (slice.bounds.y + slice.pivot.y) * z;
+            const arm = 9 * dpr;
+            ctx.lineWidth = 2 * line;
+            ctx.beginPath();
+            ctx.moveTo(cx - arm, cy);
+            ctx.lineTo(cx + arm, cy);
+            ctx.moveTo(cx, cy - arm);
+            ctx.lineTo(cx, cy + arm);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(cx, cy, 4 * dpr, 0, Math.PI * 2);
+            ctx.fillStyle = '#fff';
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+        if (draft) {
+          const r = box(draft);
+          ctx.setLineDash([4 * dpr, 3 * dpr]);
+          ctx.lineWidth = line;
+          ctx.strokeStyle =
+            getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() ||
+            '#5b8cff';
+          ctx.strokeRect(r.x, r.y, r.w, r.h);
+        }
+        ctx.restore();
+      }
+
       const hoverSelection =
         SELECTION_TOOLS.has(s.tool) &&
         s.cursor &&
@@ -526,9 +722,15 @@ export function CanvasView() {
               ? transformCursor(gesture.hit, gesture.start)
               : s.transform
                 ? transformCursor(hover, s.transform.box)
-                : hoverSelection
-                  ? 'move'
-                  : 'crosshair';
+                : gesture?.kind === 'slice'
+                  ? gesture.part === 'pivot'
+                    ? 'grabbing'
+                    : SLICE_CURSORS[gesture.part]
+                  : s.tool === 'slice' && sliceHover
+                    ? SLICE_CURSORS[sliceHover.part]
+                    : hoverSelection
+                      ? 'move'
+                      : 'crosshair';
     };
 
     const schedule = () => {
@@ -578,6 +780,13 @@ export function CanvasView() {
         rotate: ROTATE_REACH_PX / s.zoom,
         knob: KNOB_PX / s.zoom,
       });
+    };
+
+    const hitSliceAt = (e: PointerEvent): SliceHit | null => {
+      const s = editor.getState();
+      if (s.tool !== 'slice' || s.transform) return null;
+      const p = spritePoint(e);
+      return hitSlice(s.slices, s.activeSliceId, p.x, p.y, HANDLE_HIT_PX / s.zoom);
     };
 
     /** Previews the transform drag so far: nearest neighbor while dragging, RotSprite on release. */
@@ -645,8 +854,34 @@ export function CanvasView() {
         schedule();
         return;
       }
+      if (editor.getState().tool === 'slice' && !e.altKey) {
+        if (e.button !== 0) return;
+        const s = editor.getState();
+        const hit = hitSliceAt(e);
+        const start = hit && s.slices.find((sl) => sl.id === hit.id);
+        if (hit && start) {
+          editor.setActiveSlice(hit.id);
+          const { x, y } = spritePoint(e);
+          gesture = {
+            kind: 'slice',
+            pointerId: e.pointerId,
+            id: hit.id,
+            part: hit.part,
+            start,
+            x0: x,
+            y0: y,
+            key: `slice-drag-${++sliceDrags}`,
+          };
+        } else {
+          gesture = { kind: 'sliceNew', pointerId: e.pointerId, ax: p.x, ay: p.y, rect: null };
+        }
+        schedule();
+        return;
+      }
       if (e.button !== 0 && e.button !== 2) return;
-      const tool = e.altKey ? TOOL_BY_ID.picker : TOOL_BY_ID[editor.getState().tool];
+      const current = editor.getState().tool;
+      // Alt picks a color, except with the tile brush (where it picks a tile).
+      const tool = e.altKey && current !== 'tile' ? TOOL_BY_ID.picker : TOOL_BY_ID[current];
       gesture = { kind: 'tool', pointerId: e.pointerId, tool, button: e.button };
       tool.down(editor, { x: p.x, y: p.y, button: e.button, ...modifiers(e) });
     };
@@ -658,11 +893,29 @@ export function CanvasView() {
         const next = hitTransform(e);
         if (hitKey(next) !== hitKey(hover)) schedule();
         hover = next;
+        const sliceNext = hitSliceAt(e);
+        if (sliceNext?.part !== sliceHover?.part || sliceNext?.id !== sliceHover?.id) schedule();
+        sliceHover = sliceNext;
       }
       if (!gesture || gesture.pointerId !== e.pointerId) return;
       if (gesture.kind === 'transform') {
         Object.assign(gesture, spritePoint(e), { shift: e.shiftKey, alt: e.altKey });
         dragTransform(gesture, 'fast');
+      } else if (gesture.kind === 'slice') {
+        const { x, y } = spritePoint(e);
+        const { id: _id, ...next } = dragSlice(
+          gesture.start,
+          gesture.part,
+          Math.round(x - gesture.x0),
+          Math.round(y - gesture.y0),
+        );
+        void _id;
+        editor.updateSlice(gesture.id, next, gesture.key);
+      } else if (gesture.kind === 'sliceNew') {
+        if (gesture.rect || p.x !== gesture.ax || p.y !== gesture.ay) {
+          gesture.rect = sliceRectFrom(gesture.ax, gesture.ay, p.x, p.y);
+          schedule();
+        }
       } else if (gesture.kind === 'pan') {
         const s = editor.getState();
         editor.setPan(s.panX + e.clientX - gesture.lastX, s.panY + e.clientY - gesture.lastY);
@@ -681,6 +934,12 @@ export function CanvasView() {
       } else if (gesture.kind === 'transform') {
         const g = gesture;
         if (g.x !== g.x0 || g.y !== g.y0) dragTransform(g, 'best');
+      } else if (gesture.kind === 'slice') {
+        editor.sealHistory();
+      } else if (gesture.kind === 'sliceNew') {
+        // A plain click on empty canvas picks nothing.
+        if (gesture.rect) editor.addSlice(gesture.rect);
+        else editor.setActiveSlice(null);
       }
       gesture = null;
       schedule();

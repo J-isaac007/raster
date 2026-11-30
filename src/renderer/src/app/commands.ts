@@ -5,9 +5,11 @@ import type { Editor, EditorState } from '@editor/editor';
 import { readClipboardImage, writeClipboardImage } from '@platform/clipboard';
 import { baseName, pickFile, saveProject } from '@platform/files';
 import { TOOLS } from '@editor/tools';
+import { tileUses } from '@core/tilemap';
 import { decodeImage } from '@platform/image';
 import { clearRecent } from '@platform/recent';
 import type { Documents } from './documents';
+import { exportAgain } from './exporting';
 import { openAnyFile } from './openFile';
 import { exportPalette, importPaletteFile, PALETTE_ACCEPT } from './palettes';
 import { checkForUpdates } from './updates';
@@ -37,6 +39,10 @@ export type DialogId =
   | 'replaceColor'
   | 'outline'
   | 'dropShadow'
+  /** Layer › New Tilemap Layer… and Convert to Tilemap…, and deleting a placed tile. */
+  | 'newTilemap'
+  | 'convertTilemap'
+  | 'deleteTile'
   /** Not a dialog: shows the welcome screen in place of the editor. */
   | 'welcome';
 
@@ -120,6 +126,12 @@ export function createActions(
   };
   const hasSelection = (s: EditorState) => s.selection !== null;
   const isTransforming = (s: EditorState) => s.transform !== null;
+  const activeLayer = (s: EditorState) => s.layers.find((l) => l.id === s.activeLayerId);
+  const isTilemap = (s: EditorState) => !!activeLayer(s)?.tilesetId;
+  const hasBrushTile = (s: EditorState) =>
+    isTilemap(s) &&
+    s.tileBrush.tile >= 0 &&
+    s.tileBrush.tile < (editor.activeTileset?.tiles.length ?? 0);
 
   return [
     {
@@ -133,7 +145,7 @@ export function createActions(
       label: 'Open…',
       keys: ['mod+o'],
       run: async () => {
-        const file = await pickFile('.raster,application/json');
+        const file = await pickFile('.raster,.ase,.aseprite,application/json');
         if (file) await openAnyFile(docs, file);
       },
     },
@@ -186,9 +198,18 @@ export function createActions(
     { id: 'file.clearRecent', label: 'Clear Recent Files', run: () => clearRecent() },
     {
       id: 'file.export',
-      label: 'Export PNG…',
+      label: 'Export…',
       keys: ['mod+shift+e'],
       run: () => openDialog('export'),
+    },
+    {
+      id: 'file.exportAgain',
+      label: 'Export Again',
+      keys: ['mod+alt+e'],
+      // With nothing remembered yet, this opens the Export dialog.
+      run: async () => {
+        if (!(await exportAgain(docs.active()))) openDialog('export');
+      },
     },
 
     {
@@ -228,6 +249,17 @@ export function createActions(
     // Ctrl+V itself is handled by the window `paste` event (see App), which
     // can read images without a permission prompt.
     { id: 'edit.paste', label: 'Paste', keys: ['mod+v'], run: () => pasteClipboard(editor) },
+    {
+      // Ahead of edit.delete: with the slice tool and a slice picked, Delete removes it.
+      id: 'slice.delete',
+      label: 'Delete Slice',
+      keys: ['Delete', 'Backspace'],
+      run: () => {
+        const id = editor.getState().activeSliceId;
+        if (id) editor.deleteSlice(id);
+      },
+      enabled: (s) => s.tool === 'slice' && s.activeSliceId !== null,
+    },
     {
       id: 'edit.delete',
       label: 'Delete',
@@ -301,6 +333,28 @@ export function createActions(
       enabled: isTransforming,
     },
     { id: 'edit.clear', label: 'Clear Layer', run: () => editor.clearLayer() },
+    // Ahead of edit.swap: with the tile brush, X, Y and Z flip and turn the tile.
+    {
+      id: 'tile.flipX',
+      label: 'Flip Tile Horizontally',
+      keys: ['x'],
+      run: () => editor.transformBrush('flipX'),
+      enabled: (s) => s.tool === 'tile',
+    },
+    {
+      id: 'tile.flipY',
+      label: 'Flip Tile Vertically',
+      keys: ['y'],
+      run: () => editor.transformBrush('flipY'),
+      enabled: (s) => s.tool === 'tile',
+    },
+    {
+      id: 'tile.rotate',
+      label: 'Turn Tile 90° CW',
+      keys: ['z'],
+      run: () => editor.transformBrush('rotate'),
+      enabled: (s) => s.tool === 'tile',
+    },
     { id: 'edit.swap', label: 'Swap Colors', keys: ['x'], run: () => editor.swapColors() },
     {
       id: 'edit.brushUp',
@@ -413,6 +467,42 @@ export function createActions(
         s.activeGroupId !== null || !!s.layers.find((l) => l.id === s.activeLayerId)?.groupId,
     },
     {
+      id: 'layer.newTilemap',
+      label: 'New Tilemap Layer…',
+      run: () => openDialog('newTilemap'),
+    },
+    {
+      id: 'layer.convertTilemap',
+      label: 'Convert to Tilemap…',
+      run: () => openDialog('convertTilemap'),
+      enabled: (s) => !isTilemap(s) && !activeLayer(s)?.reference,
+    },
+    {
+      id: 'layer.convertPixels',
+      label: 'Convert to Pixel Layer',
+      run: () => editor.convertToPixels(),
+      enabled: isTilemap,
+    },
+    { id: 'tile.new', label: 'New Tile', run: () => editor.addTile(), enabled: isTilemap },
+    {
+      id: 'tile.duplicate',
+      label: 'Duplicate Tile',
+      run: () => editor.duplicateTile(),
+      enabled: hasBrushTile,
+    },
+    {
+      id: 'tile.delete',
+      label: 'Delete Tile',
+      run: () => {
+        const tileset = editor.activeTileset;
+        const { tile } = editor.getState().tileBrush;
+        if (!tileset) return;
+        if (tileUses(editor.sprite, tileset)[tile]) openDialog('deleteTile');
+        else editor.deleteTile(tile);
+      },
+      enabled: hasBrushTile,
+    },
+    {
       id: 'layer.reference',
       label: 'Toggle Reference Layer',
       run: () => {
@@ -453,6 +543,11 @@ export function createActions(
       keys: ['shift+t'],
       run: () =>
         editor.setOption({ tileMode: editor.getState().tileMode === 'off' ? 'both' : 'off' }),
+    },
+    {
+      id: 'view.slices',
+      label: 'Toggle Slices',
+      run: () => editor.setOption({ showSlices: !editor.getState().showSlices }),
     },
     { id: 'view.gridSettings', label: 'Grid & Tiles…', run: () => openDialog('grid') },
     {

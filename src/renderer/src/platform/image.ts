@@ -75,6 +75,8 @@ export async function imageFileToSprite(file: File): Promise<Sprite> {
       height: gif.height,
       layers: [layer],
       groups: [],
+      slices: [],
+      tilesets: [],
       frames: frames.map((f) => ({ duration: f.delayMs })),
       tags: [],
     };
@@ -87,6 +89,8 @@ export async function imageFileToSprite(file: File): Promise<Sprite> {
     height,
     layers: [layer],
     groups: [],
+    slices: [],
+    tilesets: [],
     frames: [{ duration: DEFAULT_FRAME_MS }],
     tags: [],
   };

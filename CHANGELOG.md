@@ -6,6 +6,52 @@ All notable changes to Raster are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
+### Added
+
+- Tilemaps. Layer › New Tilemap Layer… adds a layer drawn with tiles from a
+  tileset; Layer › Convert to Tilemap… cuts a drawn layer into tiles, storing
+  flipped and turned copies of a tile once; Convert to Pixel Layer turns it
+  back.
+  - The Tile brush (`T`) places the tile picked in the Tileset panel. `X` and
+    `Y` flip it, `Z` turns it (square tiles), right-click clears cells and
+    `Alt`-click picks the tile under the cursor. The canvas shows the tile
+    grid and where the tile will land.
+  - Drawing on a tilemap layer with any tool edits the tile under the cursor,
+    and every placement of it updates. Painting an empty cell says to place a
+    tile first.
+  - The Tileset panel lists the tiles with how often each is placed, renames
+    the tileset, and adds, duplicates and deletes tiles (deleting a placed
+    tile asks first).
+- Slices: the Slice tool (`S`) draws named rectangles for game engines. Drag
+  to make one; drag it or its handles to move and resize it. Each can have a
+  9-slice center and a pivot point. View › Toggle Slices shows or hides them.
+- A new Export dialog: PNG, animated GIF, sprite sheet, one PNG per frame, or
+  a tilemap; all frames, one tag, or each tag as its own file.
+  - Sprite sheets can be packed: frames are trimmed and identical frames
+    stored once, with offsets in the data.
+  - Data files: TexturePacker/Phaser JSON (array or hash) and Godot 4
+    SpriteFrames (`.tres`), with slices included.
+  - Tilemap export writes tileset PNGs and a `.tilemap.json` with Tiled-style
+    cell values.
+  - Remember for Export Again saves the settings in the sprite; File › Export
+    Again (`Ctrl+Alt+E`) repeats them into the same folder.
+- Command-line export: `Raster.exe --export hero.raster` renders a sprite
+  without a window, using its saved export settings or options like
+  `--format sheet --packed --data godot --each-tag`. See `docs/cli.md`.
+- Open Aseprite files (`.ase`, `.aseprite`) from File › Open, by dropping
+  them, or on the command line: frames, layers and groups, cels, tags,
+  palettes, slices and tilesets. They open as unsaved copies, and Raster says
+  what it couldn't keep (for example, ping-pong tags open as forward).
+
+### Changed
+
+- `.raster` files are now version 7, which adds slices, the remembered
+  export settings and tilemaps. Older files open as before.
+- Exported PNGs are encoded by Raster itself, so the app and the command line
+  write the same files.
+
 ## [0.8.0] - 2026-11-11
 
 ### Added

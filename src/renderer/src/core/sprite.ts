@@ -1,7 +1,10 @@
 import { blend, blendMode, type BlendMode } from './color';
 import { celOpacity, copyCelProps } from './cels';
 import type { Rect } from './raster';
+import type { ExportPreset } from './exportPreset';
+import type { Slice } from './slices';
 import type { Tag } from './tags';
+import type { Tileset } from './tilemap';
 
 export const MAX_SPRITE_SIZE = 2048;
 
@@ -34,6 +37,11 @@ export interface Layer extends Surface {
   groupId: string | null;
   /** One buffer per frame. */
   cels: Uint32Array[];
+  /**
+   * Set on a tilemap layer: the tileset it draws with. Its cels then carry
+   * cells (see core/tilemap.ts), and their pixels are a rendered copy of them.
+   */
+  tilesetId?: string;
 }
 
 /**
@@ -71,6 +79,12 @@ export interface Sprite {
   frames: Frame[];
   /** Named frame ranges (animation loops). */
   tags: Tag[];
+  /** Named rectangles for game engines (see core/slices.ts). */
+  slices: Slice[];
+  /** Tilesets for tilemap layers (see core/tilemap.ts). */
+  tilesets: Tileset[];
+  /** Export settings this sprite remembers (Export Again, the command line). */
+  exportPreset?: ExportPreset;
 }
 
 let idCounter = 0;
@@ -127,6 +141,8 @@ export function createSprite(width: number, height: number, frameCount = 1): Spr
     height,
     layers: [createLayer(width, height, 'Layer 1', frameCount)],
     groups: [],
+    slices: [],
+    tilesets: [],
     frames: Array.from({ length: frameCount }, () => ({ duration: DEFAULT_FRAME_MS })),
     tags: [],
   };

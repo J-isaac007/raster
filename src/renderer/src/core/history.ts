@@ -15,10 +15,17 @@ export class History {
   private past: Command[] = [];
   private future: Command[] = [];
 
+  /**
+   * Runs on every command as it's recorded, and may return a command that also
+   * covers follow-up changes (the editor keeps tilemaps in line this way).
+   */
+  onPush?: (cmd: Command) => Command;
+
   constructor(private readonly limit = 256) {}
 
   /** Records a command that has already been applied. */
   push(cmd: Command): void {
+    if (this.onPush) cmd = this.onPush(cmd);
     const top = this.past[this.past.length - 1];
     if (cmd.mergeKey && top?.mergeKey === cmd.mergeKey && this.future.length === 0) {
       this.past[this.past.length - 1] = { ...cmd, undo: top.undo };

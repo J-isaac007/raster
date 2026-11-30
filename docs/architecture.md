@@ -22,7 +22,9 @@ the app. For setup and conventions, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 - **Main** (`src/main`) owns the window, native dialogs, the file system and
   the auto-updater. It runs one instance: a second launch hands its files to
-  the first window and exits.
+  the first window and exits. Started with `--export`, it runs the command
+  line instead (`src/main/cli.ts`): it renders with the pure engine in
+  `core/` and exits without opening a window.
 - **Preload** (`src/preload`) runs before the page with `contextIsolation`
   and `sandbox` on. It exposes one object, `window.raster` (`RasterApi` in
   `src/shared/api.ts`), and nothing else. It is built as CommonJS because
@@ -72,13 +74,13 @@ src/renderer/src/
   main.tsx    bootstrap
 ```
 
-| Layer       | What lives there                                                                                                                                                                                                     |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `core/`     | Colors, sprites, drawing primitives, selections, history, palettes, transforms (RotSprite), the file format, GIF and sheet export. No DOM, no React.                                                                 |
-| `editor/`   | The `Editor` store: document, undo history and UI state, split into modules (strokes, selection, layers, frames, palette, view, geometry) plus tool behaviors. No DOM.                                               |
-| `platform/` | Things that touch the outside world: the `window.raster` bridge, file dialogs and project saving, image decoding, the clipboard.                                                                                     |
-| `app/`      | Wiring that needs several layers: every menu command and shortcut (`commands.ts`), opening files, autosave, update checks.                                                                                           |
-| `ui/`       | React. `editorContext.ts` connects components to the store; shared primitives live in `components/`; screens are grouped into `canvas/`, `chrome/` (menu bar, toolbar, status bar, toast), `panels/` and `dialogs/`. |
+| Layer       | What lives there                                                                                                                                                                                                                 |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core/`     | Colors, sprites, drawing primitives, selections, history, palettes, transforms (RotSprite), slices, tilemaps, the file format, reading Aseprite files, and export (PNG and GIF encoders, sheets, engine data). No DOM, no React. |
+| `editor/`   | The `Editor` store: document, undo history and UI state, split into modules (strokes, selection, layers, frames, slices, tilemaps, palette, view, geometry) plus tool behaviors. No DOM.                                         |
+| `platform/` | Things that touch the outside world: the `window.raster` bridge, file dialogs and project saving, image decoding, the clipboard.                                                                                                 |
+| `app/`      | Wiring that needs several layers: every menu command and shortcut (`commands.ts`), opening files, autosave, update checks.                                                                                                       |
+| `ui/`       | React. `editorContext.ts` connects components to the store; shared primitives live in `components/`; screens are grouped into `canvas/`, `chrome/` (menu bar, toolbar, status bar, toast), `panels/` and `dialogs/`.             |
 
 Each arrow is enforced by ESLint (`no-restricted-imports` in
 `eslint.config.js`): a layer imports other layers by alias only (`@core/…`,
@@ -86,6 +88,11 @@ Each arrow is enforced by ESLint (`no-restricted-imports` in
 only the ones it's allowed. Inside a layer, imports are relative. React is
 only allowed in `ui/`. The aliases are defined in `electron.vite.config.ts`
 and mirrored in `tsconfig.web.json`.
+
+The command line (`src/main/cli*.ts`) is the one place outside the renderer
+that may import `@core`, so core code may not use browser globals (`window`,
+`document`, `navigator`, storage); lint checks that too. Anything core needs
+from the platform, like compression, is passed in as a function.
 
 ## Data flow
 
@@ -112,11 +119,41 @@ opacity and cel opacity, and composites non-pass-through groups in scratch
 buffers. Per-cel properties live in `core/cels.ts`, keyed by the cel's
 buffer, so linked cels share them and frame moves carry them along.
 
+### Tilemaps
+
+A tilemap layer is an ordinary layer with a `tilesetId` (`core/tilemap.ts`).
+Each of its cels carries a grid of cells as a per-cel property, and its
+pixels are a rendered copy of those cells, so compositing, exports and
+thumbnails need nothing special. Tiles and cell arrays are never changed in
+place, so undo snapshots keep references instead of copies.
+
+The tile brush edits cells directly. Every other edit (a pencil stroke, a
+moved selection, an adjustment, a cel dragged in from another layer) changes
+pixels, and a hook on the history (`History.onPush`, set by the editor) brings
+the tilemaps back in line before each change is recorded: changed pixels are
+written into their tiles and every placement is redrawn, while cels moved as
+a whole (flips, turns, resizes) are cut into tiles again, matching flipped and
+turned copies of existing tiles. The hook folds its own changes into the
+recorded command, so one undo covers both.
+
+### Exporting
+
+`core/exporter.ts` turns a sprite and an `ExportPreset` (`core/exportPreset.ts`)
+into a list of files: PNGs as pixels, GIFs as bytes, and data files as text.
+`encodeOutputs` then encodes the PNGs with `core/png.ts`, given a deflate
+function: `CompressionStream` in the page (`platform/compress.ts`), zlib on the
+command line. The Export dialog previews the same plan it writes
+(`app/exporting.ts`), and saves several files at once through
+`file:saveMany`, which asks for a folder once.
+
 ### Opening and saving
 
 - **Open dialog:** `platform/files.ts` → `window.raster.openFile` →
   `file:open` → native dialog → the file's bytes come back and become a
-  `File` → `app/openFile.ts` decides by extension (project, image, GIF).
+  `File` → `app/openFile.ts` decides by extension (project, Aseprite file,
+  image, GIF, palette). Aseprite files open as unsaved copies through
+  `core/aseprite.ts`; `.ase` is checked by content, since Adobe swatch files
+  share the extension.
 - **Double-click in Explorer / second launch:** main queues the path,
   then sends `file:opened` once the page has called `onOpenFile` (the page
   says it's ready by subscribing).

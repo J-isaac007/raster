@@ -75,6 +75,19 @@ export default tseslint.config(
     },
   },
   layer('core', []),
+  {
+    // Core runs in the page and in the command-line export (Node): no DOM.
+    files: ['src/renderer/src/core/**/*.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...['window', 'document', 'navigator', 'localStorage', 'sessionStorage'].map((name) => ({
+          name,
+          message: 'Core is shared with the command line, which has no DOM.',
+        })),
+      ],
+    },
+  },
   layer('editor', ['@core']),
   layer('platform', ['@core', '@shared']),
   layer('app', ['@core', '@editor', '@platform']),
@@ -91,6 +104,23 @@ export default tseslint.config(
               message: 'Only @shared is common to all processes.',
             },
             { group: ['**/renderer/**'], message: 'Only @shared is common to all processes.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The command-line export also uses the pure engine (core), which never touches the DOM.
+    files: ['src/main/cli*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: RENDERER_LAYERS.filter((a) => a !== '@core').map((alias) => `${alias}/*`),
+              message: 'The command line may use @core and @shared only.',
+            },
           ],
         },
       ],

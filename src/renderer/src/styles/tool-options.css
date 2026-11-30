@@ -64,3 +64,9 @@
   box-shadow: 0 0 0 1px var(--border-strong);
   image-rendering: pixelated;
 }
+
+.tile-flip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}

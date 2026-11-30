@@ -4,7 +4,9 @@ import type { GradientKind } from '@core/gradient';
 import { DEFAULT_PALETTE } from '@core/palette';
 import type { Selection } from '@core/raster';
 import { DEFAULT_FRAME_MS, type Group, type Layer, type Sprite } from '@core/sprite';
+import type { Slice } from '@core/slices';
 import type { Tag } from '@core/tags';
+import type { Tileset } from '@core/tilemap';
 import type { TransformBox } from '@core/transformBox';
 
 export type ToolId =
@@ -20,7 +22,9 @@ export type ToolId =
   | 'ellipse'
   | 'polygon'
   | 'gradient'
-  | 'picker';
+  | 'picker'
+  | 'slice'
+  | 'tile';
 
 /** Which axes the canvas repeats on, for drawing seamless tiles. */
 export type TileMode = 'off' | 'x' | 'y' | 'both';
@@ -43,6 +47,18 @@ export interface LayerInfo {
   /** Shown while drawing, left out of exports. */
   reference: boolean;
   groupId: string | null;
+  /** A tilemap layer's tileset, or null for a pixel layer. */
+  tilesetId: string | null;
+}
+
+/** A tileset as the UI lists it (tile pixels: read `Editor.sprite.tilesets`). */
+export interface TilesetInfo {
+  id: string;
+  name: string;
+  tileWidth: number;
+  tileHeight: number;
+  /** Number of tiles. */
+  count: number;
 }
 
 export interface TimelineSelection {
@@ -136,6 +152,19 @@ export interface EditorState {
   cursor: { x: number; y: number } | null;
   /** Selected area in sprite pixels. Drawing tools only touch pixels inside it. */
   selection: Selection | null;
+  /** The document's slices (a copy; edit through the editor). */
+  slices: Slice[];
+  /** The slice picked with the slice tool, or null. */
+  activeSliceId: string | null;
+  /** Draw slice outlines on the canvas. */
+  showSlices: boolean;
+  /** The sprite's tilesets. */
+  tilesets: TilesetInfo[];
+  /**
+   * What the tile brush places: a tile index in the active layer's tileset
+   * (-1 for none) and Tiled-style flip bits (see core/tilemap.ts).
+   */
+  tileBrush: { tile: number; flags: number };
   /** The free transform in progress, or null. */
   transform: FreeTransformInfo | null;
   /** The Adjust menu item being previewed (e.g. "Hue/Saturation"), or null. */
@@ -173,6 +202,7 @@ export type EditorOptions = Pick<
   | 'mirrorX'
   | 'mirrorY'
   | 'showGrid'
+  | 'showSlices'
   | 'pixelPerfect'
   | 'dither'
   | 'brushMode'
@@ -199,6 +229,15 @@ export const layerInfo = (l: Layer): LayerInfo => ({
   blendMode: l.blendMode,
   reference: l.reference,
   groupId: l.groupId,
+  tilesetId: l.tilesetId ?? null,
+});
+
+export const tilesetInfo = (t: Tileset): TilesetInfo => ({
+  id: t.id,
+  name: t.name,
+  tileWidth: t.tileWidth,
+  tileHeight: t.tileHeight,
+  count: t.tiles.length,
 });
 
 export const groupInfo = (g: Group): GroupInfo => ({ ...g });
@@ -240,6 +279,11 @@ export function initialState(sprite: Sprite): EditorState {
     panX: 0,
     panY: 0,
     showGrid: false,
+    showSlices: true,
+    slices: [...sprite.slices],
+    tilesets: sprite.tilesets.map(tilesetInfo),
+    tileBrush: { tile: 0, flags: 0 },
+    activeSliceId: null,
     panning: false,
     cursor: null,
     selection: null,
