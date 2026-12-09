@@ -5,6 +5,7 @@ import { app } from 'electron';
 import { runCli } from './cli';
 import { isCliInvocation } from './cliArgs';
 import { queueOpens, registerFileHandlers } from './files';
+import { registerFontHandlers } from './fonts';
 import { registerStoreHandlers } from './store';
 import { setupUpdates } from './updater';
 import { createMainWindow, focusMainWindow, getMainWindow, registerWindowHandlers } from './window';
@@ -30,6 +31,7 @@ if (isCliInvocation(args)) {
   app.setAppUserModelId('io.github.jisaac007.raster');
   registerFileHandlers();
   registerStoreHandlers();
+  registerFontHandlers();
   registerWindowHandlers();
 
   void app.whenReady().then(() => {

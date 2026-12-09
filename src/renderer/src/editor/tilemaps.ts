@@ -9,15 +9,18 @@ import {
   clampTileSize,
   composeFlags,
   convertToPixels,
+  clampTileOffset,
   convertToTilemap,
   createTileset,
   emptyCells,
   gridOf,
   markStale,
   MAX_TILES,
+  previewTileStroke,
   reconcileTilemaps,
   removeTile,
   renderCell,
+  renderTilemaps,
   restoreTilemaps,
   snapshotTilemaps,
   TILE_TRANSFORMS,
@@ -284,6 +287,53 @@ export class EditorTilemaps {
     if (!tileset || !clean || clean === tileset.name) return;
     this.change('Rename Tileset', () => void (tileset.name = clean));
   }
+
+  /** Moves the tileset's grid, cutting every cel that uses it into tiles again. */
+  setTilesetOffset(id: string, offsetX: number, offsetY: number): void {
+    const sprite = this.core.sprite;
+    const tileset = sprite.tilesets.find((t) => t.id === id);
+    if (!tileset) return;
+    const x = clampTileOffset(offsetX, tileset.tileWidth);
+    const y = clampTileOffset(offsetY, tileset.tileHeight);
+    if (x === (tileset.offsetX ?? 0) && y === (tileset.offsetY ?? 0)) return;
+    this.change('Tileset Grid', () => {
+      tileset.offsetX = x;
+      tileset.offsetY = y;
+      for (const layer of sprite.layers) {
+        if (layer.tilesetId === id) new Set(layer.cels).forEach(markStale);
+      }
+      reconcileTilemaps(sprite);
+    });
+  }
+
+  // ---- live preview ----------------------------------------------------------------
+
+  /** Whether the last stroke preview left placements drawn from preview tiles. */
+  private previewing = false;
+
+  /**
+   * Shows a stroke on a tilemap layer in every placement of its tiles while
+   * it's drawn (see `previewTileStroke`); with no stroke, puts the
+   * placements back as the real tiles show them.
+   */
+  previewStroke(stroke: { layer: Layer; base: Uint32Array } | null): void {
+    const sprite = this.core.sprite;
+    if (stroke && stroke.layer.tilesetId) {
+      if (previewTileStroke(sprite, stroke.layer, stroke.base) && !this.warned) {
+        this.warned = true;
+        this.core.notify('Place a tile first: only tiles can be painted');
+      }
+      this.previewing = true;
+      return;
+    }
+    this.warned = false;
+    if (this.previewing) {
+      this.previewing = false;
+      renderTilemaps(sprite);
+    }
+  }
+
+  private warned = false;
 
   // ---- layers -----------------------------------------------------------------
 

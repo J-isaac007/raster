@@ -6,6 +6,7 @@ import { readClipboardImage, writeClipboardImage } from '@platform/clipboard';
 import { baseName, pickFile, saveProject } from '@platform/files';
 import { TOOLS } from '@editor/tools';
 import { tileUses } from '@core/tilemap';
+import { loadFontFile } from './fonts';
 import { decodeImage } from '@platform/image';
 import { clearRecent } from '@platform/recent';
 import type { Documents } from './documents';
@@ -43,6 +44,10 @@ export type DialogId =
   | 'newTilemap'
   | 'convertTilemap'
   | 'deleteTile'
+  /** Frame › Tween…, docked beside the canvas. */
+  | 'tween'
+  /** Sprite › Tileset…: the active tilemap layer's tileset name and grid offset. */
+  | 'tileset'
   /** Not a dialog: shows the welcome screen in place of the editor. */
   | 'welcome';
 
@@ -158,6 +163,7 @@ export function createActions(
         if (file) await openAnyFile(docs, file);
       },
     },
+    { id: 'file.loadFont', label: 'Load Font…', run: () => void loadFontFile(editor) },
     { id: 'file.save', label: 'Save', keys: ['mod+s'], run: () => save(false) },
     {
       id: 'file.close',
@@ -467,6 +473,12 @@ export function createActions(
         s.activeGroupId !== null || !!s.layers.find((l) => l.id === s.activeLayerId)?.groupId,
     },
     {
+      id: 'sprite.tileset',
+      label: 'Tileset…',
+      run: () => openDialog('tileset'),
+      enabled: isTilemap,
+    },
+    {
       id: 'layer.newTilemap',
       label: 'New Tilemap Layer…',
       run: () => openDialog('newTilemap'),
@@ -599,6 +611,14 @@ export function createActions(
       id: 'frame.unlink',
       label: 'Unlink Cel',
       run: () => editor.unlinkCel(),
+    },
+    {
+      id: 'frame.tween',
+      label: 'Tween…',
+      keys: ['mod+shift+t'],
+      run: () => {
+        if (editor.beginTween()) openDialog('tween');
+      },
     },
     {
       id: 'frame.newTag',

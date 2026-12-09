@@ -1,5 +1,5 @@
 import type { Surface } from './sprite';
-import type { Tag } from './tags';
+import { tagDirection, tagRepeat, type Tag, type TagDirection } from './tags';
 
 export interface SheetOptions {
   /** Frames per row. Defaults to a roughly square grid. */
@@ -98,7 +98,7 @@ export function sheetMetadata(
         format: 'RGBA8888',
         size: { w: sheet.width, h: sheet.height },
         scale: '1',
-        frameTags: tags.map(({ name, from, to }) => ({ name, from, to, direction: 'forward' })),
+        frameTags: tags.map(frameTag),
       },
     },
     null,
@@ -259,10 +259,32 @@ export function packTrimmed(
   };
 }
 
-/** An animation for engine data: frame indices into the sheet's entries. */
+/** An animation for engine data: frame indices into the sheet's entries, in play order. */
 export interface SheetAnimation {
   name: string;
   frames: number[];
+  /** False for a tag that plays a set number of times. Default true. */
+  loop?: boolean;
+}
+
+/** Aseprite's JSON names for tag directions. */
+const ASEPRITE_DIRECTION: Record<TagDirection, string> = {
+  forward: 'forward',
+  reverse: 'reverse',
+  pingpong: 'pingpong',
+  pingpongReverse: 'pingpong_reverse',
+};
+
+/** A tag as Aseprite writes it in `meta.frameTags` (`repeat` is a string there, left out for 0). */
+export function frameTag(t: Tag) {
+  const repeat = tagRepeat(t);
+  return {
+    name: t.name,
+    from: t.from,
+    to: t.to,
+    direction: ASEPRITE_DIRECTION[tagDirection(t)],
+    ...(repeat ? { repeat: String(repeat) } : {}),
+  };
 }
 
 export interface SheetDataOptions {
@@ -295,12 +317,7 @@ function metaRecord(o: SheetDataOptions) {
     size: o.sheetSize,
     scale: '1',
     ...(o.slices?.length ? { slices: o.slices } : {}),
-    frameTags: (o.tags ?? []).map(({ name, from, to }) => ({
-      name,
-      from,
-      to,
-      direction: 'forward',
-    })),
+    frameTags: (o.tags ?? []).map(frameTag),
   };
 }
 
@@ -387,7 +404,7 @@ export function godotSpriteFrames(
           `{\n"duration": ${godotNumber((durationsMs[f] ?? 100) / base)},\n"texture": SubResource("${subId.get(f)}")\n}`,
       )
       .join(', ');
-    return `{\n"frames": [${frames}],\n"loop": true,\n"name": &${godotString(a.name)},\n"speed": ${godotNumber(1000 / base)}\n}`;
+    return `{\n"frames": [${frames}],\n"loop": ${a.loop === false ? 'false' : 'true'},\n"name": &${godotString(a.name)},\n"speed": ${godotNumber(1000 / base)}\n}`;
   });
   lines.push('[resource]', `animations = [${anims.join(', ')}]`, '');
   return lines.join('\n');

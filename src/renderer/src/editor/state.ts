@@ -5,6 +5,8 @@ import { DEFAULT_PALETTE } from '@core/palette';
 import type { Selection } from '@core/raster';
 import { DEFAULT_FRAME_MS, type Group, type Layer, type Sprite } from '@core/sprite';
 import type { Slice } from '@core/slices';
+import type { Easing } from '@core/easing';
+import type { TextAlign } from '@core/fonts';
 import type { Tag } from '@core/tags';
 import type { Tileset } from '@core/tilemap';
 import type { TransformBox } from '@core/transformBox';
@@ -24,7 +26,8 @@ export type ToolId =
   | 'gradient'
   | 'picker'
   | 'slice'
-  | 'tile';
+  | 'tile'
+  | 'text';
 
 /** Which axes the canvas repeats on, for drawing seamless tiles. */
 export type TileMode = 'off' | 'x' | 'y' | 'both';
@@ -49,6 +52,50 @@ export interface LayerInfo {
   groupId: string | null;
   /** A tilemap layer's tileset, or null for a pixel layer. */
   tilesetId: string | null;
+}
+
+/** The text tool's settings. */
+export interface TextOptionsState {
+  /** A built-in font id ("mini", "classic") or "user:<library id>". */
+  font: string;
+  /** Pixel scale for the built-in fonts, 1–4. */
+  scale: number;
+  /** Pixel size for fonts loaded from files. */
+  size: number;
+  /** Extra pixels between letters (can be negative). */
+  spacing: number;
+  /** Extra pixels between lines. */
+  lineSpacing: number;
+  align: TextAlign;
+}
+
+/** The open text box (text tool), as the canvas and the hidden text field show it. */
+export interface TextBoxInfo {
+  /** Top-left corner, in sprite pixels. */
+  x: number;
+  y: number;
+  value: string;
+  /** Caret position, an index into `value`. */
+  caret: number;
+  /** The box and the caret, relative to (x, y). */
+  width: number;
+  height: number;
+  caretX: number;
+  caretY: number;
+  caretHeight: number;
+}
+
+/** An open tween (Frame › Tween…): the free transform's box sets where it ends. */
+export interface TweenInfo {
+  /** The frame the selection starts on (left as it is). */
+  start: number;
+  /** The frame it ends on; frames past the last one are added. */
+  end: number;
+  easing: Easing;
+  /** Clear the selection's original pixels on the frames drawn on. */
+  clearOriginal: boolean;
+  /** The selection's center and size on the start frame. */
+  from: { cx: number; cy: number; width: number; height: number };
 }
 
 /** A tileset as the UI lists it (tile pixels: read `Editor.sprite.tilesets`). */
@@ -165,6 +212,11 @@ export interface EditorState {
    * (-1 for none) and Tiled-style flip bits (see core/tilemap.ts).
    */
   tileBrush: { tile: number; flags: number };
+  /** The open tween, or null. */
+  tween: TweenInfo | null;
+  /** The open text box, or null. */
+  text: TextBoxInfo | null;
+  textOptions: TextOptionsState;
   /** The free transform in progress, or null. */
   transform: FreeTransformInfo | null;
   /** The Adjust menu item being previewed (e.g. "Hue/Saturation"), or null. */
@@ -283,6 +335,9 @@ export function initialState(sprite: Sprite): EditorState {
     slices: [...sprite.slices],
     tilesets: sprite.tilesets.map(tilesetInfo),
     tileBrush: { tile: 0, flags: 0 },
+    text: null,
+    tween: null,
+    textOptions: { font: 'classic', scale: 1, size: 16, spacing: 0, lineSpacing: 1, align: 'left' },
     activeSliceId: null,
     panning: false,
     cursor: null,

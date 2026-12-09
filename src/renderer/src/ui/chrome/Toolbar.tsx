@@ -5,6 +5,7 @@ import {
   Eraser,
   Frame,
   Grid2x2,
+  Type,
   LassoSelect,
   PaintBucket,
   Pencil,
@@ -38,13 +39,14 @@ const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   picker: Pipette,
   slice: Frame,
   tile: Grid2x2,
+  text: Type,
 };
 
 /** Selection, painting, shapes, then the picker, with a rule between groups. */
 const GROUPS: ToolId[][] = [
   ['select', 'lasso', 'wand'],
   ['pencil', 'eraser', 'shade', 'fill'],
-  ['line', 'rect', 'ellipse', 'polygon', 'gradient'],
+  ['line', 'rect', 'ellipse', 'polygon', 'gradient', 'text'],
   ['picker', 'slice', 'tile'],
 ];
 

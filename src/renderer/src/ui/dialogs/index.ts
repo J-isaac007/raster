@@ -16,3 +16,5 @@ export { ShortcutsDialog } from './ShortcutsDialog';
 export { SpriteSizeDialog } from './SpriteSizeDialog';
 export { TagDialog } from './TagDialog';
 export { DeleteTileDialog, TilemapDialog } from './TilemapDialog';
+export { TilesetDialog } from './TilesetDialog';
+export { TweenDialog } from './TweenDialog';

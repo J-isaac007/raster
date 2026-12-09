@@ -1,6 +1,7 @@
-import { placeTile } from '@core/tilemap';
+import { tweenPlacements } from '@core/easing';
+import { gridOrigin, placeTile } from '@core/tilemap';
 import { brushOrigin, brushPixelColor } from '@core/brush';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { selectionOutline, type Edge } from '@core/mask';
 import { selectionContains, type Selection } from '@core/raster';
 import {
@@ -25,7 +26,7 @@ import {
   type TransformBox,
   type TransformHit,
 } from '@core/transformBox';
-import { useEditor } from '../editorContext';
+import { useEditor, useEditorState } from '../editorContext';
 import { TOOL_BY_ID, type Tool } from '@editor/tools';
 import { getSettings, subscribeSettings } from '@platform/settings';
 import type { CheckerSize } from '@shared/settings';
@@ -179,6 +180,8 @@ type Gesture =
   /** Dragging out a new slice; `rect` is null until the pointer moves. */
   | { kind: 'sliceNew'; pointerId: number; ax: number; ay: number; rect: SliceRect | null }
   | { kind: 'tool'; pointerId: number; tool: Tool; button: number }
+  /** Dragging the open text box; (dx, dy) is the pointer's offset from its corner. */
+  | { kind: 'textMove'; pointerId: number; dx: number; dy: number }
   | TransformGesture;
 
 /**
@@ -189,6 +192,7 @@ export function CanvasView() {
   const editor = useEditor();
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const host = hostRef.current!;
@@ -422,14 +426,16 @@ export function CanvasView() {
       const tileset = editor.activeTileset;
       if (tileset) {
         const { tileWidth: tw, tileHeight: th } = tileset;
-        if (!s.showTileGrid || s.tileGrid.width !== tw || s.tileGrid.height !== th) {
+        const grid = gridOrigin(tileset);
+        const offset = grid.x !== 0 || grid.y !== 0;
+        if (offset || !s.showTileGrid || s.tileGrid.width !== tw || s.tileGrid.height !== th) {
           ctx.beginPath();
-          for (let x = 0; x <= s.width; x += tw) {
+          for (let x = grid.x === 0 ? 0 : grid.x + tw; x <= s.width; x += tw) {
             const px = Math.round(ox + x * z) + 0.5;
             ctx.moveTo(px, oy);
             ctx.lineTo(px, oy + h);
           }
-          for (let y = 0; y <= s.height; y += th) {
+          for (let y = grid.y === 0 ? 0 : grid.y + th; y <= s.height; y += th) {
             const py = Math.round(oy + y * z) + 0.5;
             ctx.moveTo(ox, py);
             ctx.lineTo(ox + w, py);
@@ -440,8 +446,8 @@ export function CanvasView() {
         }
         const c = s.cursor;
         if (s.tool === 'tile' && c && c.x >= 0 && c.y >= 0 && c.x < s.width && c.y < s.height) {
-          const cx = Math.floor(c.x / tw) * tw;
-          const cy = Math.floor(c.y / th) * th;
+          const cx = grid.x + Math.floor((c.x - grid.x) / tw) * tw;
+          const cy = grid.y + Math.floor((c.y - grid.y) / th) * th;
           const tile = tileset.tiles[s.tileBrush.tile];
           if (tile) {
             const key = [tileset.id, s.tileBrush.tile, s.tileBrush.flags, s.revision].join(':');
@@ -713,24 +719,122 @@ export function CanvasView() {
         ctx.strokeRect(bx, by, bws, bhs);
       }
 
+      // An open tween: the start box, each in-between's outline and the path
+      // between them (the end box is the transform box itself).
+      if (s.tween && s.transform) {
+        const tw = s.tween;
+        const tr = s.transform;
+        const from = { cx: tw.from.cx, cy: tw.from.cy, angle: 0, scaleX: 1, scaleY: 1 };
+        const to = {
+          cx: tr.box.cx,
+          cy: tr.box.cy,
+          angle: tr.angle,
+          scaleX: tr.scaleX,
+          scaleY: tr.scaleY,
+        };
+        const steps = tweenPlacements(from, to, tw.end - tw.start, tw.easing);
+        const outline = (p: typeof from) => {
+          const w = tw.from.width * p.scaleX;
+          const h = tw.from.height * p.scaleY;
+          const a = (p.angle * Math.PI) / 180;
+          const cos = Math.cos(a);
+          const sin = Math.sin(a);
+          ctx.beginPath();
+          [
+            [-1, -1],
+            [1, -1],
+            [1, 1],
+            [-1, 1],
+          ].forEach(([sx, sy], i) => {
+            const lx = (sx * w) / 2;
+            const ly = (sy * h) / 2;
+            const x = ox + (p.cx + lx * cos - ly * sin) * z;
+            const y = oy + (p.cy + lx * sin + ly * cos) * z;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.closePath();
+          ctx.stroke();
+        };
+        ctx.save();
+        ctx.lineWidth = Math.max(1, Math.floor(dpr));
+        ctx.strokeStyle = 'rgba(140, 142, 160, 0.9)';
+        outline(from);
+        ctx.setLineDash([4 * dpr, 3 * dpr]);
+        ctx.strokeStyle = 'rgba(91, 140, 255, 0.5)';
+        steps.slice(0, -1).forEach(outline);
+        ctx.beginPath();
+        [from, ...steps].forEach((p, i) => {
+          const x = ox + p.cx * z;
+          const y = oy + p.cy * z;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(91, 140, 255, 0.95)';
+        for (const p of steps.slice(0, -1)) {
+          ctx.beginPath();
+          ctx.arc(ox + p.cx * z, oy + p.cy * z, 2.5 * dpr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // The open text box (text tool): its outline and the caret.
+      if (s.text) {
+        const t = s.text;
+        const line = Math.max(1, Math.floor(dpr));
+        ctx.save();
+        ctx.setLineDash([4 * dpr, 3 * dpr]);
+        ctx.lineWidth = line;
+        ctx.strokeStyle = 'rgba(91, 140, 255, 0.95)';
+        ctx.strokeRect(
+          Math.round(ox + (t.x - 1) * z) + 0.5,
+          Math.round(oy + (t.y - 1) * z) + 0.5,
+          Math.round((t.width + 2) * z) - 1,
+          Math.round((t.height + 2) * z) - 1,
+        );
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(91, 140, 255, 0.95)';
+        ctx.fillRect(
+          Math.round(ox + (t.x + t.caretX) * z - line),
+          Math.round(oy + (t.y + t.caretY) * z),
+          Math.max(2, Math.round(1.5 * dpr)),
+          Math.round(t.caretHeight * z),
+        );
+        ctx.restore();
+      }
+
+      const overText =
+        s.text &&
+        s.cursor &&
+        s.cursor.x >= s.text.x - 1 &&
+        s.cursor.x <= s.text.x + s.text.width &&
+        s.cursor.y >= s.text.y - 1 &&
+        s.cursor.y <= s.text.y + s.text.height;
       canvas.style.cursor =
-        gesture?.kind === 'pan'
-          ? 'grabbing'
-          : s.panning
-            ? 'grab'
-            : gesture?.kind === 'transform'
-              ? transformCursor(gesture.hit, gesture.start)
-              : s.transform
-                ? transformCursor(hover, s.transform.box)
-                : gesture?.kind === 'slice'
-                  ? gesture.part === 'pivot'
-                    ? 'grabbing'
-                    : SLICE_CURSORS[gesture.part]
-                  : s.tool === 'slice' && sliceHover
-                    ? SLICE_CURSORS[sliceHover.part]
-                    : hoverSelection
-                      ? 'move'
-                      : 'crosshair';
+        gesture?.kind === 'textMove' || (s.tool === 'text' && overText)
+          ? 'move'
+          : s.tool === 'text'
+            ? 'text'
+            : gesture?.kind === 'pan'
+              ? 'grabbing'
+              : s.panning
+                ? 'grab'
+                : gesture?.kind === 'transform'
+                  ? transformCursor(gesture.hit, gesture.start)
+                  : s.transform
+                    ? transformCursor(hover, s.transform.box)
+                    : gesture?.kind === 'slice'
+                      ? gesture.part === 'pivot'
+                        ? 'grabbing'
+                        : SLICE_CURSORS[gesture.part]
+                      : s.tool === 'slice' && sliceHover
+                        ? SLICE_CURSORS[sliceHover.part]
+                        : hoverSelection
+                          ? 'move'
+                          : 'crosshair';
     };
 
     const schedule = () => {
@@ -878,6 +982,25 @@ export function CanvasView() {
         schedule();
         return;
       }
+      if (editor.getState().tool === 'text') {
+        if (e.button !== 0) return;
+        const t = editor.getState().text;
+        const focus = () => setTimeout(() => textRef.current?.focus());
+        if (t) {
+          // Drag the box from inside it; a click outside applies the text.
+          const inside =
+            p.x >= t.x - 1 && p.x <= t.x + t.width && p.y >= t.y - 1 && p.y <= t.y + t.height;
+          if (inside) {
+            gesture = { kind: 'textMove', pointerId: e.pointerId, dx: p.x - t.x, dy: p.y - t.y };
+            focus();
+          } else {
+            editor.commitText();
+          }
+          return;
+        }
+        if (editor.beginText(p.x, p.y)) focus();
+        return;
+      }
       if (e.button !== 0 && e.button !== 2) return;
       const current = editor.getState().tool;
       // Alt picks a color, except with the tile brush (where it picks a tile).
@@ -916,6 +1039,8 @@ export function CanvasView() {
           gesture.rect = sliceRectFrom(gesture.ax, gesture.ay, p.x, p.y);
           schedule();
         }
+      } else if (gesture.kind === 'textMove') {
+        editor.moveText(p.x - gesture.dx, p.y - gesture.dy);
       } else if (gesture.kind === 'pan') {
         const s = editor.getState();
         editor.setPan(s.panX + e.clientX - gesture.lastX, s.panY + e.clientY - gesture.lastY);
@@ -1011,6 +1136,45 @@ export function CanvasView() {
   return (
     <div className="viewport" ref={hostRef}>
       <canvas ref={canvasRef} aria-label="Sprite canvas" />
+      <TextField inputRef={textRef} />
     </div>
+  );
+}
+
+/**
+ * The text tool's hidden text field: it takes the typing (with the system's
+ * keyboard handling, IME and undo) while the canvas shows the text. It sits
+ * at the caret so input method popups appear there.
+ */
+function TextField({ inputRef }: { inputRef: RefObject<HTMLTextAreaElement | null> }) {
+  const editor = useEditor();
+  const s = useEditorState((s) => ({ text: s.text, zoom: s.zoom, panX: s.panX, panY: s.panY }));
+  const t = s.text;
+  if (!t) return null;
+  const sync = (el: HTMLTextAreaElement) => editor.editText(el.value, el.selectionStart);
+  return (
+    <textarea
+      ref={inputRef}
+      className="text-sink"
+      aria-label="Text"
+      spellCheck={false}
+      autoFocus
+      value={t.value}
+      style={{
+        left: s.panX + (t.x + t.caretX) * s.zoom,
+        top: s.panY + (t.y + t.caretY) * s.zoom,
+      }}
+      onChange={(e) => sync(e.currentTarget)}
+      onSelect={(e) => sync(e.currentTarget)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          editor.cancelText();
+        } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          editor.commitText();
+        }
+      }}
+    />
   );
 }

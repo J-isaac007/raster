@@ -17,6 +17,7 @@ import {
 import type { ExportPreset } from '@core/exportPreset';
 import type { Project } from '@core/format';
 import { groupChain } from '@core/groups';
+import type { PixelFont } from '@core/fonts';
 import type { Tag } from '@core/tags';
 import type { Transform, TransformQuality } from '@core/transform';
 import { EditorAdjust } from './adjust';
@@ -37,10 +38,13 @@ import {
   type EditorOptions,
   type EditorState,
   type ReferenceSettings,
+  type TextOptionsState,
   type TimelineSelection,
   type ToolId,
 } from './state';
 import { EditorStrokes } from './strokes';
+import { EditorText } from './text';
+import { EditorTween } from './tween';
 import { EditorTilemaps, type TilesetChoice } from './tilemaps';
 import { EditorView } from './view';
 
@@ -51,6 +55,9 @@ export type {
   LayerInfo,
   ReferenceSettings,
   TileMode,
+  TextBoxInfo,
+  TextOptionsState,
+  TweenInfo,
   TilesetInfo,
   TimelineSelection,
   ToolId,
@@ -84,8 +91,10 @@ export class Editor {
   private readonly frames = new EditorFrames(this.core);
   private readonly slices = new EditorSlices(this.core);
   private readonly tilemaps = new EditorTilemaps(this.core);
+  private readonly text = new EditorText(this.core, this.strokes);
   private readonly geometry = new EditorGeometry(this.core, this.view);
   private readonly freeTransform = new EditorFreeTransform(this.core, this.selection);
+  private readonly tween = new EditorTween(this.core, this.freeTransform);
   private readonly adjustments = new EditorAdjust(
     this.core,
     this.strokes,
@@ -97,7 +106,11 @@ export class Editor {
     this.sprite = sprite;
     this.state = initialState(sprite);
     // Anything that touches the floating pixels applies an open transform first.
-    this.selection.beforeEdit = () => this.freeTransform.apply();
+    // (An open tween applies as a tween.)
+    this.selection.beforeEdit = () =>
+      this.tween.active ? this.tween.apply() : this.freeTransform.apply();
+    // Strokes on a tilemap layer show in every placement of their tiles as they go.
+    this.strokes.afterTouch = (stroke) => this.tilemaps.previewStroke(stroke);
     // Every recorded change keeps tilemap pixels, cells and tiles in line.
     this.history.onPush = (cmd) => this.tilemaps.reconcile(cmd);
   }
@@ -237,6 +250,8 @@ export class Editor {
       dirty?: boolean;
     } = {},
   ): void {
+    this.text.discard();
+    this.tween.discard();
     this.strokes.discard();
     this.tilemaps.discard();
     this.freeTransform.discard();
@@ -296,8 +311,12 @@ export class Editor {
 
   // ---- strokes (strokes.ts; used by tools) ---------------------------------
 
+  /**
+   * True while a tool stroke is in progress. An open text box is a stroke
+   * underneath, but doesn't count: anything that settles applies it.
+   */
   get stroking(): boolean {
-    return this.strokes.stroking || this.tilemaps.stroking;
+    return (this.strokes.stroking && !this.text.active) || this.tilemaps.stroking;
   }
   beginStroke = () => this.strokes.beginStroke();
   resetStroke = () => this.strokes.resetStroke();
@@ -327,10 +346,27 @@ export class Editor {
   duplicateTile = (index?: number) => this.tilemaps.duplicateTile(index);
   deleteTile = (index?: number) => this.tilemaps.deleteTile(index);
   renameTileset = (id: string, name: string) => this.tilemaps.renameTileset(id, name);
+  setTilesetOffset = (id: string, x: number, y: number) => this.tilemaps.setTilesetOffset(id, x, y);
   newTilemapLayer = (name: string, choice: TilesetChoice) =>
     this.tilemaps.newTilemapLayer(name, choice);
   convertToTilemap = (choice: TilesetChoice) => this.tilemaps.convertToTilemap(choice);
   convertToPixels = () => this.tilemaps.convertToPixels();
+
+  // ---- text (text.ts) -----------------------------------------------------------
+
+  get textActive(): boolean {
+    return this.text.active;
+  }
+  get textFont() {
+    return this.text.currentFont;
+  }
+  beginText = (x: number, y: number) => this.text.begin(x, y);
+  editText = (value: string, caret?: number) => this.text.edit(value, caret);
+  moveText = (x: number, y: number) => this.text.moveTo(x, y);
+  commitText = () => this.text.commit();
+  cancelText = () => this.text.cancel();
+  setTextFont = (id: string, font?: PixelFont) => this.text.setFont(id, font);
+  setTextOptions = (patch: Partial<TextOptionsState>) => this.text.setOptions(patch);
 
   // ---- history --------------------------------------------------------------
 
@@ -376,6 +412,7 @@ export class Editor {
   /** Sets the left-click color, snapped to the palette in indexed mode. */
   setPrimary(primary: Color): void {
     this.set({ primary: this.palette.snap(primary) });
+    this.text.render();
   }
 
   setSecondary(secondary: Color): void {
@@ -514,7 +551,11 @@ export class Editor {
   selectAll = () => this.selection.selectAll();
   invertSelection = () => this.selection.invert();
   deselect = () => this.selection.deselect();
-  settle = () => this.selection.settle();
+  /** Applies an open text box and commits floating pixels. Runs before other document changes. */
+  settle = () => {
+    this.text.commit();
+    this.selection.settle();
+  };
   liftSelection = () => this.selection.liftSelection();
   moveFloating = (x: number, y: number) => this.selection.moveFloating(x, y);
   copy = () => this.selection.copy();
@@ -544,8 +585,17 @@ export class Editor {
   };
   setTransform = (patch: Partial<FreeTransformParams>, quality?: TransformQuality) =>
     this.freeTransform.set(patch, quality);
-  applyTransform = () => this.freeTransform.apply();
-  cancelTransform = () => this.freeTransform.cancel();
+  /** Applies the open transform (or the open tween, which uses the transform's box). */
+  applyTransform = () => (this.tween.active ? this.tween.apply() : this.freeTransform.apply());
+  cancelTransform = () => (this.tween.active ? this.tween.cancel() : this.freeTransform.cancel());
+
+  // ---- tween (tween.ts) -----------------------------------------------------------
+
+  beginTween = () => this.tween.begin();
+  applyTween = () => this.tween.apply();
+  cancelTween = () => this.tween.cancel();
+  setTweenOptions = (patch: Parameters<EditorTween['setOptions']>[0]) =>
+    this.tween.setOptions(patch);
 
   // ---- Adjust menu (adjust.ts) ---------------------------------------------
 

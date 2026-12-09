@@ -6,6 +6,46 @@ All notable changes to Raster are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-09
+
+### Added
+
+- Tag playback direction and repeat count. A tag can play forward, in
+  reverse, ping-pong or ping-pong reverse (ping-pong doesn't repeat the end
+  frames), and play a set number of times or forever. Set them in the Tag
+  dialog; the timeline shows a direction mark and ×N. Playback follows them,
+  GIF/APNG/WebP exports of a tag play that way and loop that many times,
+  sprite sheet JSON carries them as Aseprite does, and Godot animations get the
+  ping-pong frames and stop looping. Aseprite files keep theirs.
+- APNG and animated WebP export, in the Export dialog and on the command line
+  (`--format apng`, `--format webp`). Both keep every color and full
+  transparency, unlike GIF; WebP is lossless. Later frames store only what
+  changed.
+- The text tool (`F`). Click to place a text box and type: the text shows on
+  the canvas as you type, Ctrl+Enter or clicking outside applies it as one undo
+  step, and Esc cancels. Drag the box to move it. Choose the font, size,
+  letter and line spacing and alignment in the options bar. Two pixel fonts
+  come with Raster, "Mini 3×5" (capitals) and "Classic 5×7" (with lowercase
+  and accented letters), and File › Load Font… adds your own .ttf/.otf pixel
+  fonts, drawn crisply at the size you pick.
+- In-betweening: Frame › Tween… (`Ctrl+Shift+T`). Select something, drag the
+  transform box to where it should end up (moved, turned, scaled), pick the
+  end frame and an easing, and Raster draws it on every frame in between,
+  adding frames past the last one. Outlines show each in-between on the
+  canvas, and turns stay crisp (RotSprite). It can clear the original on the
+  later frames. One undo step.
+- Sprite › Tileset…: rename a tileset and move its tile grid, which cuts its
+  tilemap layers into tiles again on the new grid.
+
+### Changed
+
+- Painting on a tilemap layer updates every placement of the tile while you
+  draw, not only when the stroke ends.
+- Aseprite cels with a z-index open at their place in the layer stack, on a
+  layer of their own.
+- `.raster` files are now version 8, which adds tag direction and repeat, and
+  tileset grid offsets. Older files open as before.
+
 ## [0.9.0] - 2026-11-30
 
 ### Added

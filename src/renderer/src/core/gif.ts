@@ -10,8 +10,8 @@ export interface GifFrame {
 export interface GifOptions {
   /** Integer upscale factor (nearest neighbor). Default 1. */
   scale?: number;
-  /** Times to repeat; 0 loops forever (default). */
-  loop?: number;
+  /** How many times the animation plays; 0 loops forever (default). */
+  plays?: number;
 }
 
 /** Pixels with less alpha than this become fully transparent; GIF has 1-bit alpha. */
@@ -173,11 +173,13 @@ export function encodeGif(
     out.byte(blue(c));
   }
 
-  if (frames.length > 1) {
+  // NETSCAPE2.0 counts repeats after the first play; a single play leaves it out.
+  const plays = Math.max(0, Math.floor(options.plays ?? 0));
+  if (frames.length > 1 && plays !== 1) {
     out.bytes([0x21, 0xff, 0x0b]);
     out.ascii('NETSCAPE2.0');
     out.bytes([0x03, 0x01]);
-    out.word(options.loop ?? 0);
+    out.word(plays === 0 ? 0 : Math.min(65535, plays - 1));
     out.byte(0);
   }
 

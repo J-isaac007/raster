@@ -20,6 +20,8 @@ import { Preview } from './Preview';
 const FORMAT_LABELS: Record<ExportFormat, string> = {
   png: 'PNG',
   gif: 'Animated GIF',
+  apng: 'APNG',
+  webp: 'Animated WebP',
   sheet: 'Sprite sheet',
   frames: 'PNG frames',
   tilemap: 'Tilemap',
@@ -33,6 +35,11 @@ function previewUrl(output: ExportOutput | undefined): string | null {
   if (output.kind === 'png') {
     const { pixels, width, height } = output.image;
     return pixelsToCanvas(pixels, width, height, 1).toDataURL();
+  }
+  if (output.kind === 'animation') {
+    // The preview shows the first frame; encoding happens on export.
+    const { frames, width, height } = output;
+    return pixelsToCanvas(frames[0].pixels, width, height, 1).toDataURL();
   }
   if (output.kind === 'bytes' && output.name.endsWith('.gif')) {
     let bin = '';
@@ -101,7 +108,16 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     typeof previewOutputs === 'string'
       ? null
       : previewUrl(previewOutputs.find((o) => o.kind !== 'text'));
-  const firstImage = typeof outputs === 'string' ? null : outputs.find((o) => o.kind === 'png');
+  const firstImage =
+    typeof outputs === 'string'
+      ? null
+      : outputs.find((o) => o.kind === 'png' || o.kind === 'animation');
+  const imageSize =
+    firstImage?.kind === 'png'
+      ? ` · ${firstImage.image.width} × ${firstImage.image.height} px`
+      : firstImage?.kind === 'animation'
+        ? ` · ${firstImage.width} × ${firstImage.height} px, ${firstImage.frames.length} frames`
+        : '';
 
   const run = async () => {
     setBusy(true);
@@ -216,9 +232,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           </Chips>
           <span className="form-label">Output</span>
           <span className="mono export-output">
-            {typeof outputs === 'string'
-              ? outputs
-              : `${describe(outputs)}${firstImage?.kind === 'png' ? ` · ${firstImage.image.width} × ${firstImage.image.height} px` : ''}`}
+            {typeof outputs === 'string' ? outputs : `${describe(outputs)}${imageSize}`}
           </span>
         </div>
         <Checkbox
@@ -231,6 +245,12 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           <DialogNote>
             Writes each tileset as a PNG and the tilemap layers as a .tilemap.json. Cell values work
             like Tiled: 0 is empty, then tile numbers from 1 with the top bits for flips.
+          </DialogNote>
+        )}
+        {(preset.format === 'apng' || preset.format === 'webp') && (
+          <DialogNote>
+            APNG and animated WebP keep every color and full transparency, unlike GIF. A tag plays
+            in its direction and repeat count. WebP is lossless.
           </DialogNote>
         )}
         {preset.format === 'gif' && (

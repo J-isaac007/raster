@@ -217,6 +217,41 @@ describe('export plans', () => {
     expect(JSON.parse(new TextDecoder().decode(files[1].bytes)).frames).toHaveLength(4);
   });
 
+  it('plays tags in their direction and repeat count', () => {
+    const sprite = createSprite(2, 2, 3);
+    sprite.layers[0].cels.forEach((c, i) => c.fill(rgba(i * 80, 0, 0)));
+    sprite.tags = [{ name: 'bob', from: 0, to: 2, direction: 'pingpong', repeat: 2 }];
+    const gifOf = (repeat: number) => {
+      sprite.tags[0].repeat = repeat;
+      const [out] = plan({ format: 'gif', scope: 'tag', tag: 'bob' }, sprite);
+      return out.kind === 'bytes' ? out.bytes : new Uint8Array();
+    };
+    const count = (bytes: Uint8Array, seq: number[]) => {
+      let n = 0;
+      for (let i = 0; i + seq.length <= bytes.length; i++) {
+        if (seq.every((b, k) => bytes[i + k] === b)) n++;
+      }
+      return n;
+    };
+    const netscape = [...'NETSCAPE2.0'].map((c) => c.charCodeAt(0));
+    const twice = gifOf(2);
+    expect(count(twice, [0x21, 0xf9, 0x04])).toBe(4); // 0 1 2 1
+    const at = twice.findIndex((_, i) => netscape.every((b, k) => twice[i + k] === b));
+    expect(twice[at + 13] | (twice[at + 14] << 8)).toBe(1); // one repeat after the first play
+    expect(count(gifOf(1), netscape)).toBe(0); // plays once: no loop block
+    expect(count(gifOf(0), netscape)).toBe(1);
+
+    sprite.tags[0].repeat = 2;
+    const [, json] = plan({ format: 'sheet', data: 'hash', scope: 'all' }, sprite);
+    expect(json.kind === 'text' && JSON.parse(json.text).meta.frameTags).toEqual([
+      { name: 'bob', from: 0, to: 2, direction: 'pingpong', repeat: '2' },
+    ]);
+    const [, tres] = plan({ format: 'sheet', data: 'godot', scope: 'all' }, sprite);
+    const text = tres.kind === 'text' ? tres.text : '';
+    expect(text.match(/"texture"/g)).toHaveLength(4);
+    expect(text).toContain('"loop": false');
+  });
+
   it('keeps grid sheets untrimmed', () => {
     const sheet = gridSheet([frame(4, 0, 0, 1), frame(4, 0, 0, 1)], 4, 4, { columns: 2 });
     expect(sheet.entries.map((e) => e.trimmed)).toEqual([false, false]);
@@ -227,7 +262,7 @@ describe('export plans', () => {
 describe('export presets', () => {
   it('sanitizes input and cleans file names', () => {
     const p = sanitizeExportPreset({
-      format: 'webp',
+      format: 'bmp',
       scope: 'tag',
       tag: ' walk ',
       scale: 32,
@@ -246,6 +281,18 @@ describe('export presets', () => {
     });
     expect(cleanFileName('  name. ')).toBe('name');
     expect(cleanFileName('...')).toBeNull();
+  });
+
+  it('keeps tag direction and repeat in a .raster file (version 8)', () => {
+    const sprite = createSprite(2, 2, 3);
+    sprite.tags = [
+      { name: 'a', from: 0, to: 2, direction: 'pingpongReverse', repeat: 3 },
+      { name: 'b', from: 1, to: 1 },
+    ];
+    const json = JSON.parse(serializeProject({ sprite, palette: [] }));
+    expect(json.version).toBe(8);
+    expect(json.tags[1]).toEqual({ name: 'b', from: 1, to: 1 });
+    expect(parseProject(JSON.stringify(json)).sprite.tags).toEqual(sprite.tags);
   });
 
   it('round-trips in a .raster file (version 7)', () => {

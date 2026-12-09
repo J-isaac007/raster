@@ -150,6 +150,24 @@ describe('Editor frames', () => {
     expect(ed.getState().frames).toEqual([100]);
   });
 
+  it('plays a tag in its direction and stops after its repeats', () => {
+    const { ed } = setup(4, 4);
+    ed.addFrame();
+    ed.addFrame();
+    ed.addFrame();
+    ed.addTag({ name: 'bob', from: 0, to: 2, direction: 'pingpong', repeat: 2 });
+    ed.setFrame(0);
+    ed.setPlaying(true);
+    const seen: number[] = [];
+    for (let i = 0; i < 10 && ed.getState().playing; i++) {
+      ed.advancePlayback();
+      seen.push(ed.getState().frame);
+    }
+    // 0 → 1 2 1 | 0 1 2 1, then it stops on the last frame shown.
+    expect(seen).toEqual([1, 2, 1, 0, 1, 2, 1, 1]);
+    expect(ed.getState().playing).toBe(false);
+  });
+
   it('only plays with more than one frame', () => {
     const { ed } = setup();
     ed.setPlaying(true);

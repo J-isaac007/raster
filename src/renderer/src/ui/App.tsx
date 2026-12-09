@@ -16,6 +16,8 @@ import {
   CelPropertiesDialog,
   DeleteTileDialog,
   TilemapDialog,
+  TilesetDialog,
+  TweenDialog,
   DropShadowDialog,
   ExportDialog,
   GridDialog,
@@ -198,6 +200,8 @@ export function App({ docs, welcome: startOnWelcome }: { docs: Documents; welcom
         {dialog === 'newTilemap' && <TilemapDialog mode="new" onClose={close} />}
         {dialog === 'convertTilemap' && <TilemapDialog mode="convert" onClose={close} />}
         {dialog === 'deleteTile' && <DeleteTileDialog onClose={close} />}
+        {dialog === 'tween' && <TweenDialog onClose={close} />}
+        {dialog === 'tileset' && <TilesetDialog onClose={close} />}
         {dialog === 'paletteColor' && (
           <PaletteColorDialog
             index={editor.getState().palette.indexOf(editor.getState().primary)}

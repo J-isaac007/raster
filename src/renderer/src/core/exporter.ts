@@ -1,6 +1,9 @@
 import { encodeGif } from './gif';
 import { cleanFileName, type ExportPreset } from './exportPreset';
+import type { AnimationFrame } from './animation';
+import { encodeApng } from './apng';
 import { encodePng, type Deflate } from './png';
+import { encodeWebp, WEBP_MAX_SIZE } from './webp';
 import {
   godotSpriteFrames,
   gridSheet,
@@ -12,7 +15,7 @@ import {
 } from './sheet';
 import { sliceMeta } from './slices';
 import { compositeFrame, type Sprite, type Surface } from './sprite';
-import type { Tag } from './tags';
+import { tagRepeat, tagSequence, type Tag } from './tags';
 import { celTiles } from './cels';
 import { gridOf, tilesetOf, tilesetSheet, type Tileset } from './tilemap';
 import { scaleNearest } from './transform';
@@ -29,6 +32,17 @@ export class ExportError extends Error {
 
 export type ExportOutput =
   | { name: string; kind: 'png'; image: Surface }
+  /** An APNG or WebP animation, encoded by `encodeOutputs` (it can take a moment). */
+  | {
+      name: string;
+      kind: 'animation';
+      format: 'apng' | 'webp';
+      width: number;
+      height: number;
+      frames: AnimationFrame[];
+      /** How many times it plays; 0 loops forever. */
+      plays: number;
+    }
   | { name: string; kind: 'bytes'; bytes: Uint8Array }
   | { name: string; kind: 'text'; text: string };
 
@@ -44,7 +58,12 @@ export interface ExportRequest {
 interface Unit {
   /** Added to the file name: `-walk` for a tag in an each-tag export. */
   suffix: string;
+  /** The frames, each once and in order (sheets, PNG frames). */
   frames: number[];
+  /** The frames as an animation plays them (GIF and other animations). */
+  play: number[];
+  /** How many times the animation plays; 0 loops forever. */
+  plays: number;
   /** Tags as frame ranges within `frames` (for engine data). */
   tags: Tag[];
 }
@@ -57,9 +76,9 @@ function units(req: ExportRequest): Unit[] {
   const all = range(0, sprite.frames.length - 1);
   switch (preset.scope) {
     case 'current':
-      return [{ suffix: '', frames: [currentFrame], tags: [] }];
+      return [{ suffix: '', frames: [currentFrame], play: [currentFrame], plays: 0, tags: [] }];
     case 'all':
-      return [{ suffix: '', frames: all, tags: [...sprite.tags] }];
+      return [{ suffix: '', frames: all, play: all, plays: 0, tags: [...sprite.tags] }];
     case 'tag': {
       const tag = sprite.tags.find((t) => t.name === preset.tag);
       if (!tag) throw new ExportError(`This sprite has no tag named "${preset.tag ?? ''}".`);
@@ -67,6 +86,8 @@ function units(req: ExportRequest): Unit[] {
         {
           suffix: '',
           frames: range(tag.from, tag.to),
+          play: tagSequence(tag),
+          plays: tagRepeat(tag),
           tags: [{ ...tag, from: 0, to: tag.to - tag.from }],
         },
       ];
@@ -77,6 +98,8 @@ function units(req: ExportRequest): Unit[] {
       return sprite.tags.map((tag) => ({
         suffix: `-${cleanFileName(tag.name) ?? 'tag'}`,
         frames: range(tag.from, tag.to),
+        play: tagSequence(tag),
+        plays: tagRepeat(tag),
         tags: [{ ...tag, from: 0, to: tag.to - tag.from }],
       }));
     }
@@ -112,12 +135,34 @@ export function planExport(req: ExportRequest): ExportOutput[] {
   for (const unit of units(req)) {
     const name = `${base}${unit.suffix}`;
     const durations = unit.frames.map((f) => sprite.frames[f].duration);
+    if (preset.format === 'apng' || preset.format === 'webp') {
+      const w = width * scale;
+      const h = height * scale;
+      if (preset.format === 'webp' && Math.max(w, h) > WEBP_MAX_SIZE) {
+        throw new ExportError(
+          `WebP images are at most ${WEBP_MAX_SIZE} pixels wide; pick a smaller scale.`,
+        );
+      }
+      outputs.push({
+        name: `${name}.${preset.format === 'apng' ? 'png' : 'webp'}`,
+        kind: 'animation',
+        format: preset.format,
+        width: w,
+        height: h,
+        frames: unit.play.map((f) => ({
+          pixels: scaled(flatten(f)),
+          delayMs: sprite.frames[f].duration,
+        })),
+        plays: unit.plays,
+      });
+      continue;
+    }
     if (preset.format === 'gif') {
       const bytes = encodeGif(
         width,
         height,
-        unit.frames.map((f, i) => ({ pixels: flatten(f), delayMs: durations[i] })),
-        { scale },
+        unit.play.map((f) => ({ pixels: flatten(f), delayMs: sprite.frames[f].duration })),
+        { scale, plays: unit.plays },
       );
       outputs.push({ name: `${name}.gif`, kind: 'bytes', bytes });
       continue;
@@ -167,7 +212,11 @@ export function planExport(req: ExportRequest): ExportOutput[] {
       });
     if (preset.data === 'godot') {
       const animations: SheetAnimation[] = unit.tags.length
-        ? unit.tags.map((t) => ({ name: t.name, frames: range(t.from, t.to) }))
+        ? unit.tags.map((t) => ({
+            name: t.name,
+            frames: tagSequence(t),
+            loop: tagRepeat(t) === 0,
+          }))
         : [
             {
               name: preset.scope === 'tag' ? (preset.tag ?? 'default') : 'default',
@@ -190,7 +239,7 @@ export function planExport(req: ExportRequest): ExportOutput[] {
   return outputs;
 }
 
-/** Encodes the outputs to bytes (PNGs with `deflate`). */
+/** Encodes the outputs to bytes (PNGs and APNGs with `deflate`). */
 export async function encodeOutputs(
   outputs: ExportOutput[],
   deflate: Deflate,
@@ -202,9 +251,13 @@ export async function encodeOutputs(
       bytes:
         o.kind === 'png'
           ? await encodePng(o.image.pixels, o.image.width, o.image.height, deflate)
-          : o.kind === 'bytes'
-            ? o.bytes
-            : text.encode(o.text),
+          : o.kind === 'animation'
+            ? o.format === 'apng'
+              ? await encodeApng(o.frames, o.width, o.height, deflate, o.plays)
+              : encodeWebp(o.frames, o.width, o.height, o.plays)
+            : o.kind === 'bytes'
+              ? o.bytes
+              : text.encode(o.text),
     })),
   );
 }
@@ -266,12 +319,15 @@ function planTilemap(req: ExportRequest, base: string): ExportOutput[] {
     frameDurations: sprite.frames.map((f) => f.duration),
     tilesets: tilesetJson,
     layers: layers.map((l) => {
-      const { columns, rows } = gridOf(sprite.width, sprite.height, l.tileset);
+      const { columns, rows, originX, originY } = gridOf(sprite.width, sprite.height, l.tileset);
       return {
         name: l.layer.name,
         tileset: tilesets.indexOf(l.tileset),
         columns,
         rows,
+        // The top-left corner of the first cell (negative when the grid is offset).
+        x: originX * scale,
+        y: originY * scale,
         visible: l.layer.visible,
         opacity: l.layer.opacity,
         data: cellsOf(l, current),

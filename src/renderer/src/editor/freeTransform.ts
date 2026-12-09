@@ -147,6 +147,18 @@ export class EditorFreeTransform {
     this.end(s, s.label, !s.wasFloating);
   }
 
+  /** The open transform: its source pixels and shape, their corner before it began, and the current params. */
+  snapshot(): {
+    source: Surface;
+    shape: Surface;
+    x: number;
+    y: number;
+    params: FreeTransformParams;
+  } | null {
+    const s = this.session;
+    return s && { source: s.source, shape: s.shape, x: s.x, y: s.y, params: { ...s.params } };
+  }
+
   /** Drops the transform without touching pixels (the document is being replaced). */
   discard(): void {
     this.session = null;

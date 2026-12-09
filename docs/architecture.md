@@ -136,11 +136,34 @@ a whole (flips, turns, resizes) are cut into tiles again, matching flipped and
 turned copies of existing tiles. The hook folds its own changes into the
 recorded command, so one undo covers both.
 
+While a stroke is drawn on a tilemap layer, `strokes.touch()` calls
+`previewTileStroke`, which puts the changed pixels into copies of the tiles
+and redraws every placement from them. The real tiles don't change until the
+stroke is recorded, so undo still sees the stroke as one change.
+
+### Text and tweening
+
+The text tool (`editor/text.ts`) draws its text as an ordinary stroke while
+the box is open: `core/fonts.ts` lays the text out in a `PixelFont` (the
+built-in fonts, or one rasterized from a loaded .ttf/.otf in
+`platform/fonts.ts`, kept in the user-data `fonts` folder by
+`src/main/fonts.ts`), and every change redraws it over the stroke's starting
+pixels. Applying ends the stroke; anything that settles the document applies
+it first. A hidden text field on the canvas (`ui/canvas/CanvasView.tsx`)
+takes the typing.
+
+Tweening (`editor/tween.ts`) reuses the free transform: its box sets the end
+placement, `core/easing.ts` interpolates the placements in between, and
+applying redraws the selection on each frame with RotSprite as one undo step.
+
 ### Exporting
 
 `core/exporter.ts` turns a sprite and an `ExportPreset` (`core/exportPreset.ts`)
-into a list of files: PNGs as pixels, GIFs as bytes, and data files as text.
-`encodeOutputs` then encodes the PNGs with `core/png.ts`, given a deflate
+into a list of files: PNGs as pixels, GIFs as bytes, APNG and WebP
+animations as frames, and data files as text. A tag's frames come in its play
+order (`tagSequence` in `core/tags.ts`). `encodeOutputs` then encodes the PNGs
+and APNGs (`core/png.ts`, `core/apng.ts`) and the lossless WebPs (`core/webp.ts`,
+a VP8L encoder with no compression library), given a deflate
 function: `CompressionStream` in the page (`platform/compress.ts`), zlib on the
 command line. The Export dialog previews the same plan it writes
 (`app/exporting.ts`), and saves several files at once through

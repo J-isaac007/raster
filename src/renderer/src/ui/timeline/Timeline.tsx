@@ -27,6 +27,7 @@ import {
 } from 'react';
 import { celOpacity } from '@core/cels';
 import { stackRows, type StackRow } from '@core/groups';
+import { TAG_DIRECTION_LABELS, tagDirection, tagRepeat, type TagDirection } from '@core/tags';
 import type { GroupInfo, LayerInfo, TimelineSelection } from '@editor/editor';
 import { Chip, cx, IconButton, TextInput } from '../components';
 import { CelPropertiesDialog, TagDialog } from '../dialogs';
@@ -43,6 +44,14 @@ const INDENT = 14;
 const DRAG_THRESHOLD = 4;
 /** Dragging this close to the grid's edge scrolls it. */
 const SCROLL_EDGE = 24;
+/** A tag's direction at a glyph (Figma: Tags — direction and repeat). */
+const TAG_GLYPHS: Record<TagDirection, string> = {
+  forward: '→',
+  reverse: '←',
+  pingpong: '↔',
+  pingpongReverse: '↔',
+};
+
 /** Tag colors cycle through the --tag-N tokens. */
 const TAG_COLOR_COUNT = 6;
 
@@ -635,7 +644,7 @@ export function Timeline() {
               <button
                 key={i}
                 className="tag"
-                title={`${t.name} · frames ${t.from + 1}–${t.to + 1} (click to edit)`}
+                title={`${t.name} · frames ${t.from + 1}–${t.to + 1} · ${TAG_DIRECTION_LABELS[tagDirection(t)]}${tagRepeat(t) ? ` ×${tagRepeat(t)}` : ''} (click to edit)`}
                 onPointerDown={(e) => e.stopPropagation()}
                 style={
                   {
@@ -646,7 +655,13 @@ export function Timeline() {
                 }
                 onClick={() => setEditingTag(i)}
               >
-                {t.name}
+                <span className="tag-name">{t.name}</span>
+                {tagDirection(t) !== 'forward' || tagRepeat(t) ? (
+                  <span className="tag-direction" aria-hidden="true">
+                    {TAG_GLYPHS[tagDirection(t)]}
+                    {tagRepeat(t) ? ` ×${tagRepeat(t)}` : ''}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>

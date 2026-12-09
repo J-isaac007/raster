@@ -26,6 +26,12 @@ export interface Tileset {
   tileHeight: number;
   /** Tile pixels, `tileWidth × tileHeight` each, row-major. */
   tiles: Uint32Array[];
+  /**
+   * Where the grid starts: vertical grid lines sit at x = offsetX + n ×
+   * tileWidth (and likewise for y). 0 to tile size − 1; missing means 0.
+   */
+  offsetX?: number;
+  offsetY?: number;
 }
 
 export const FLIP_X = 0x80000000;
@@ -69,23 +75,44 @@ export function tilesetOf(sprite: Sprite, layer: Layer): Tileset | undefined {
 
 export const isTilemap = (sprite: Sprite, layer: Layer): boolean => !!tilesetOf(sprite, layer);
 
-/** The cell grid that covers the sprite, from its top-left corner. */
+/** A grid offset that fits the tile size (0 to size − 1). */
+export const clampTileOffset = (n: number, size: number): number =>
+  Math.min(size - 1, Math.max(0, Math.round(Number(n)) || 0));
+
+/**
+ * The top-left corner of cell 0: the grid offset, moved back a whole tile
+ * when the offset leaves a gap at the sprite's edge (so cell 0 may start
+ * outside the sprite).
+ */
+export function gridOrigin(tileset: Tileset): { x: number; y: number } {
+  const ox = tileset.offsetX ?? 0;
+  const oy = tileset.offsetY ?? 0;
+  return { x: ox ? ox - tileset.tileWidth : 0, y: oy ? oy - tileset.tileHeight : 0 };
+}
+
+/** The cell grid that covers the sprite, starting at `gridOrigin`. */
 export function gridOf(
   width: number,
   height: number,
   tileset: Tileset,
-): { columns: number; rows: number } {
+): { columns: number; rows: number; originX: number; originY: number } {
+  const o = gridOrigin(tileset);
   return {
-    columns: Math.ceil(width / tileset.tileWidth),
-    rows: Math.ceil(height / tileset.tileHeight),
+    columns: Math.ceil((width - o.x) / tileset.tileWidth),
+    rows: Math.ceil((height - o.y) / tileset.tileHeight),
+    originX: o.x,
+    originY: o.y,
   };
 }
 
 /** The cell index under sprite pixel (x, y), or -1 outside the sprite. */
 export function cellIndexAt(sprite: Sprite, tileset: Tileset, x: number, y: number): number {
   if (x < 0 || y < 0 || x >= sprite.width || y >= sprite.height) return -1;
-  const { columns } = gridOf(sprite.width, sprite.height, tileset);
-  return Math.floor(y / tileset.tileHeight) * columns + Math.floor(x / tileset.tileWidth);
+  const { columns, originX, originY } = gridOf(sprite.width, sprite.height, tileset);
+  return (
+    Math.floor((y - originY) / tileset.tileHeight) * columns +
+    Math.floor((x - originX) / tileset.tileWidth)
+  );
 }
 
 /** The tile pixel shown at (ox, oy) of a cell placed with `flags`. */
@@ -162,17 +189,20 @@ export function renderCell(
   index: number,
 ): void {
   const { tileWidth: tw, tileHeight: th } = tileset;
-  const cx = (index % entry.columns) * tw;
-  const cy = Math.floor(index / entry.columns) * th;
+  const o = gridOrigin(tileset);
+  const cx = o.x + (index % entry.columns) * tw;
+  const cy = o.y + Math.floor(index / entry.columns) * th;
   const value = entry.cells[index];
   const tile = value ? tileset.tiles[cellTile(value)] : undefined;
   const flags = cellFlags(value);
   for (let oy = 0; oy < th; oy++) {
     const py = cy + oy;
     if (py >= height) break;
+    if (py < 0) continue;
     for (let ox = 0; ox < tw; ox++) {
       const px = cx + ox;
       if (px >= width) break;
+      if (px < 0) continue;
       out[py * width + px] = tile ? tile[sourceIndex(flags, ox, oy, tw, th)] : 0;
     }
   }
@@ -249,18 +279,20 @@ export function tileImage(
   matcher: TileMatcher,
 ): CelTiles {
   const { tileWidth: tw, tileHeight: th } = tileset;
-  const { columns, rows } = gridOf(width, height, tileset);
+  const { columns, rows, originX, originY } = gridOf(width, height, tileset);
   const cells = new Uint32Array(columns * rows);
   const image = new Uint32Array(tw * th);
   for (let cy = 0; cy < rows; cy++) {
     for (let cx = 0; cx < columns; cx++) {
       image.fill(0);
       for (let oy = 0; oy < th; oy++) {
-        const py = cy * th + oy;
+        const py = originY + cy * th + oy;
         if (py >= height) break;
+        if (py < 0) continue;
         for (let ox = 0; ox < tw; ox++) {
-          const px = cx * tw + ox;
+          const px = originX + cx * tw + ox;
           if (px >= width) break;
+          if (px < 0) continue;
           image[oy * tw + ox] = pixels[py * width + px];
         }
       }
@@ -346,7 +378,7 @@ export function reconcileTilemaps(sprite: Sprite): ReconcileResult {
 
   for (const { layer, tileset } of layers) {
     const { tileWidth: tw, tileHeight: th } = tileset;
-    const { columns, rows } = gridOf(width, height, tileset);
+    const { columns, rows, originX, originY } = gridOf(width, height, tileset);
     for (const cel of new Set(layer.cels)) {
       const entry = celTiles(cel);
       const wasStale = stale.delete(cel);
@@ -367,8 +399,8 @@ export function reconcileTilemaps(sprite: Sprite): ReconcileResult {
         const now = cel[i];
         const was = shown[i];
         if (now === was || (isTransparent(now) && isTransparent(was))) continue;
-        const x = i % width;
-        const y = (i - x) / width;
+        const x = (i % width) - originX;
+        const y = Math.floor(i / width) - originY;
         const value = entry!.cells[Math.floor(y / th) * columns + Math.floor(x / tw)];
         touched.add(tileset);
         if (!value) {
@@ -402,6 +434,56 @@ export function reconcileTilemaps(sprite: Sprite): ReconcileResult {
   }
   if (touched.size) renderTilemaps(sprite, touched);
   return result;
+}
+
+/**
+ * Shows a stroke in progress on a tilemap layer everywhere its tiles are
+ * placed: the pixels `layer` has changed since `base` go into copies of the
+ * tiles, and every placement of the tileset is drawn from those (paint over
+ * empty cells disappears). The real tiles are untouched; the stroke's undo
+ * step writes them as usual (`reconcileTilemaps`). True if paint fell on
+ * empty cells.
+ */
+export function previewTileStroke(sprite: Sprite, layer: Layer, base: Uint32Array): boolean {
+  const tileset = tilesetOf(sprite, layer);
+  const cel = layer.pixels;
+  const entry = celTiles(cel);
+  const { width, height } = sprite;
+  if (!tileset) return false;
+  const { columns, rows, originX, originY } = gridOf(width, height, tileset);
+  if (!fits(entry, tileset, columns, rows)) return false;
+  const { tileWidth: tw, tileHeight: th } = tileset;
+  const tiles = [...tileset.tiles];
+  const copied = new Set<number>();
+  let emptyPainted = false;
+  for (let i = 0; i < cel.length; i++) {
+    const now = cel[i];
+    const was = base[i];
+    if (now === was || (isTransparent(now) && isTransparent(was))) continue;
+    const x = (i % width) - originX;
+    const y = Math.floor(i / width) - originY;
+    const value = entry!.cells[Math.floor(y / th) * columns + Math.floor(x / tw)];
+    if (!value) {
+      emptyPainted = true;
+      continue;
+    }
+    const t = cellTile(value);
+    if (!tiles[t]) continue;
+    if (!copied.has(t)) {
+      tiles[t] = tiles[t].slice();
+      copied.add(t);
+    }
+    tiles[t][sourceIndex(cellFlags(value), x % tw, y % th, tw, th)] = isTransparent(now) ? 0 : now;
+  }
+  const preview: Tileset = { ...tileset, tiles };
+  for (const { layer: l, tileset: t } of tilemapLayers(sprite)) {
+    if (t !== tileset) continue;
+    for (const c of new Set(l.cels)) {
+      const e = celTiles(c);
+      if (fits(e, tileset, columns, rows)) renderCells(c, width, height, preview, e!);
+    }
+  }
+  return emptyPainted;
 }
 
 /** How many cells place each tile of `tileset`, over every tilemap layer and frame. */
@@ -485,6 +567,7 @@ export interface TilemapSnapshot {
   tilesets: Tileset[];
   tiles: Tileset['tiles'][];
   names: string[];
+  offsets: [number, number][];
   layers: Map<Layer, string | undefined>;
   cels: Map<Uint32Array, CelTiles | undefined>;
 }
@@ -496,6 +579,7 @@ export function snapshotTilemaps(sprite: Sprite): TilemapSnapshot {
     tilesets: [...sprite.tilesets],
     tiles: sprite.tilesets.map((t) => t.tiles),
     names: sprite.tilesets.map((t) => t.name),
+    offsets: sprite.tilesets.map((t) => [t.offsetX ?? 0, t.offsetY ?? 0]),
     layers: new Map(sprite.layers.map((l) => [l, l.tilesetId])),
     cels,
   };
@@ -507,6 +591,7 @@ export function restoreTilemaps(sprite: Sprite, snap: TilemapSnapshot): void {
   snap.tilesets.forEach((t, i) => {
     t.tiles = snap.tiles[i];
     t.name = snap.names[i];
+    [t.offsetX, t.offsetY] = snap.offsets[i];
   });
   for (const [layer, id] of snap.layers) {
     if (id) layer.tilesetId = id;
@@ -523,6 +608,9 @@ export function tilemapsChanged(sprite: Sprite, snap: TilemapSnapshot): boolean 
   if (now.tilesets.some((t, i) => t !== snap.tilesets[i] || now.tiles[i] !== snap.tiles[i]))
     return true;
   if (now.names.some((n, i) => n !== snap.names[i])) return true;
+  if (now.offsets.some(([x, y], i) => x !== snap.offsets[i][0] || y !== snap.offsets[i][1])) {
+    return true;
+  }
   for (const [layer, id] of now.layers) if (snap.layers.get(layer) !== id) return true;
   for (const [cel, entry] of now.cels) if (snap.cels.get(cel) !== entry) return true;
   return false;

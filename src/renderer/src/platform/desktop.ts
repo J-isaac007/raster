@@ -14,6 +14,8 @@ export type PickedFile = File & { path?: string };
 
 const MIME: Record<string, string> = {
   raster: 'application/x-raster',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
   png: 'image/png',
   gif: 'image/gif',
   webp: 'image/webp',

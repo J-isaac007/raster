@@ -10,6 +10,7 @@ import type {
   SaveManyOptions,
   SaveManyResult,
   UpdateStatus,
+  UserFont,
 } from './api';
 import type { RecentFile, SavedPalette, Settings } from './settings';
 
@@ -30,6 +31,11 @@ export interface InvokeChannels {
   /** Adds or replaces (same id); rejects an invalid palette or a full library. */
   'palettes:save': (palette: SavedPalette) => SavedPalette[];
   'palettes:delete': (id: string) => SavedPalette[];
+  /** The user's loaded fonts (text tool), with their bytes. */
+  'fonts:list': () => UserFont[];
+  /** Copies a .ttf/.otf into the font library; rejects anything that isn't one. */
+  'fonts:add': (name: string, data: Uint8Array) => UserFont[];
+  'fonts:remove': (id: string) => UserFont[];
 }
 
 /** Page → main, fire and forget (`ipcRenderer.send` / `ipcMain.on`). */

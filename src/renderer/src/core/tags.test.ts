@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { cleanTag, nextPlaybackFrame, tagAt, tagsAfterDelete, tagsAfterInsert } from './tags';
+import {
+  cleanTag,
+  startPlayback,
+  stepPlayback,
+  tagAt,
+  tagsAfterDelete,
+  tagsAfterInsert,
+  tagSequence,
+  type Playback,
+  type Tag,
+} from './tags';
 
 const walk = { name: 'walk', from: 1, to: 3 };
 const idle = { name: 'idle', from: 5, to: 6 };
@@ -13,15 +23,40 @@ describe('tagAt', () => {
   });
 });
 
-describe('nextPlaybackFrame', () => {
-  it('loops inside a tag', () => {
-    expect(nextPlaybackFrame(1, 8, walk)).toBe(2);
-    expect(nextPlaybackFrame(3, 8, walk)).toBe(1);
+describe('tag sequences and playback', () => {
+  const tag = (direction: Tag['direction'], from = 1, to = 3, repeat = 0): Tag => ({
+    name: 't',
+    from,
+    to,
+    direction,
+    repeat,
   });
 
-  it('loops the whole animation without a tag, or outside it', () => {
-    expect(nextPlaybackFrame(7, 8, null)).toBe(0);
-    expect(nextPlaybackFrame(4, 8, walk)).toBe(5);
+  it('play each direction, without repeating ping-pong ends', () => {
+    expect(tagSequence(tag('forward'))).toEqual([1, 2, 3]);
+    expect(tagSequence(tag('reverse'))).toEqual([3, 2, 1]);
+    expect(tagSequence(tag('pingpong'))).toEqual([1, 2, 3, 2]);
+    expect(tagSequence(tag('pingpongReverse'))).toEqual([3, 2, 1, 2]);
+    expect(tagSequence(tag('pingpong', 4, 5))).toEqual([4, 5]);
+    expect(tagSequence(tag('pingpong', 4, 4))).toEqual([4]);
+    expect(tagSequence({ name: 'old', from: 0, to: 1 })).toEqual([0, 1]);
+  });
+
+  it('loop forever, or stop after the repeat count', () => {
+    const frames = (p: Playback, n: number) => {
+      const out: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const next = stepPlayback(p);
+        if (!next) break;
+        p = next.playback;
+        out.push(next.frame);
+      }
+      return out;
+    };
+    expect(frames(startPlayback(tag('pingpong'), 1, 8), 9)).toEqual([2, 3, 2, 1, 2, 3, 2, 1, 2]);
+    expect(frames(startPlayback(tag('reverse', 1, 3, 2), 3, 8), 20)).toEqual([2, 1, 3, 2, 1]);
+    // No tag: every frame in order, forever.
+    expect(frames(startPlayback(null, 6, 8), 3)).toEqual([7, 0, 1]);
   });
 });
 
@@ -57,5 +92,16 @@ describe('cleanTag', () => {
       to: 3,
     });
     expect(cleanTag({ name: '', from: 1, to: 1 }, 4).name).toBe('Tag');
+    // Direction and repeat: kept when valid, left out when they're the defaults.
+    expect(cleanTag({ name: 'a', from: 0, to: 1, direction: 'pingpong', repeat: 3.4 }, 4)).toEqual({
+      name: 'a',
+      from: 0,
+      to: 1,
+      direction: 'pingpong',
+      repeat: 3,
+    });
+    expect(
+      cleanTag({ name: 'a', from: 0, to: 1, direction: 'sideways' as never, repeat: -2 }, 4),
+    ).toEqual({ name: 'a', from: 0, to: 1 });
   });
 });

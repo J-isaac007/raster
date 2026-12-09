@@ -7,12 +7,8 @@ change; versions are targets, not promises. Ideas and votes are welcome in the
 
 Raster stays free, offline and private: no accounts, no cloud, no telemetry.
 
-## 0.10: Animation and output
+## 0.11: Exchange
 
-- APNG and animated WebP export
-- Text tool with pixel fonts
-- In-betweening help: move or rotate between two frames
-- Tag playback direction (forward, reverse, ping-pong) and loop counts
 - Save Aseprite files
 - More engine formats: Unity sprite data and Tiled maps
 
@@ -50,3 +46,7 @@ Raster stays free, offline and private: no accounts, no cloud, no telemetry.
   centers and pivots; export presets (per tag, PNG frames, packed sheets,
   JSON array/hash, Godot SpriteFrames, tilemaps); command-line export;
   opening Aseprite files
+- 0.10: APNG and lossless animated WebP export; a text tool with two pixel
+  fonts and your own .ttf/.otf fonts; in-betweening (Frame › Tween…); tag
+  direction (reverse, ping-pong) and repeat counts; live tile updates while
+  painting; tileset grid offsets

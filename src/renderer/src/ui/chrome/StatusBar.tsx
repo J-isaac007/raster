@@ -23,6 +23,7 @@ const HINTS: Record<ToolId, string> = {
   picker: 'Left click picks the primary color, right click the secondary',
   slice:
     'Drag to make a slice · Drag a slice to move it, its handles to resize · Dashed box: 9-slice center · Crosshair: pivot · Delete removes it',
+  text: 'Click to place text and type · Drag the box to move it · Ctrl+Enter or clicking outside applies · Esc cancels',
   tile: 'Click or drag to place the picked tile · Right click clears cells · Alt+click picks a tile · X / Y flip · Z turns',
 };
 

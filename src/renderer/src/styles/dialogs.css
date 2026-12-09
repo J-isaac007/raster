@@ -484,3 +484,8 @@
 .export-remember {
   margin-top: var(--space-lg);
 }
+
+/* Tween (Figma: Dialog / Tween (0.10)) */
+.tween-readout {
+  margin: var(--space-md) 0 0;
+}

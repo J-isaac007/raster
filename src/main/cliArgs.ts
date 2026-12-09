@@ -13,7 +13,7 @@ Exports a sprite without opening a window. With no options, uses the export
 settings saved in the file (File > Export > Remember), else a PNG of frame 1.
 
 Options:
-  --format <png|gif|sheet|frames|tilemap>
+  --format <png|gif|apng|webp|sheet|frames|tilemap>
                                     What to write
   --tilemap                         Tileset PNGs and a .tilemap.json (--format tilemap)
   --tag <name>                      Only the frames of this tag

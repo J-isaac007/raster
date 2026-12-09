@@ -15,6 +15,7 @@ import { MAX_SLICES, sanitizeSlice, type Slice } from './slices';
 import { cleanTag, type Tag } from './tags';
 import {
   cellTile,
+  clampTileOffset,
   clampTileSize,
   createTileset,
   gridOf,
@@ -29,7 +30,7 @@ import {
  * row-major from the top-left, base64 encoded. See docs/file-format.md.
  */
 export const FILE_EXTENSION = '.raster';
-export const FORMAT_VERSION = 7;
+export const FORMAT_VERSION = 8;
 export const MAX_RECENT_COLORS = 16;
 export const MAX_FRAMES = 1000;
 
@@ -70,6 +71,9 @@ interface TilesetJson {
   tileHeight: number;
   /** Each tile's pixels, raw RGBA bytes, base64. */
   tiles: string[];
+  /** v8+. Where the grid starts (0 to tile size − 1); missing means 0. */
+  offsetX?: number;
+  offsetY?: number;
 }
 
 interface RasterFileJson {
@@ -80,7 +84,7 @@ interface RasterFileJson {
   palette: string[];
   /** v2+. */
   frames?: { duration: number }[];
-  /** v3+. */
+  /** v3+. v8 adds `direction` and `repeat` (left out when forward / forever). */
   tags?: Tag[];
   /** v4+. Absent means `rgb`. */
   colorMode?: 'rgb' | 'indexed';
@@ -154,6 +158,10 @@ function parseTilesets(list: unknown): Tileset[] {
     const tw = clampTileSize(Number(t?.tileWidth));
     const th = clampTileSize(Number(t?.tileHeight));
     const tileset = createTileset(String(t?.name ?? `Tileset ${i + 1}`), tw, th);
+    const ox = clampTileOffset(Number(t?.offsetX), tw);
+    const oy = clampTileOffset(Number(t?.offsetY), th);
+    if (ox) tileset.offsetX = ox;
+    if (oy) tileset.offsetY = oy;
     tileset.tiles = (Array.isArray(t?.tiles) ? t.tiles : [])
       .slice(0, MAX_TILES)
       .map((data) => uint32s(data, tw * th))
@@ -172,7 +180,13 @@ export function serializeProject({ sprite, palette, indexed, recentColors }: Pro
     height: sprite.height,
     palette: palette.map((c) => toHex(c)),
     frames: sprite.frames.map((f) => ({ duration: f.duration })),
-    tags: sprite.tags.map(({ name, from, to }) => ({ name, from, to })),
+    tags: sprite.tags.map(({ name, from, to, direction, repeat }) => ({
+      name,
+      from,
+      to,
+      ...(direction && direction !== 'forward' ? { direction } : {}),
+      ...(repeat ? { repeat } : {}),
+    })),
     colorMode: indexed ? 'indexed' : 'rgb',
     recentColors: (recentColors ?? []).map((c) => toHex(c)),
     ...(sprite.exportPreset ? { export: sprite.exportPreset } : {}),
@@ -202,6 +216,8 @@ export function serializeProject({ sprite, palette, indexed, recentColors }: Pro
             tileWidth: t.tileWidth,
             tileHeight: t.tileHeight,
             tiles: t.tiles.map((tile) => toBase64(bytesOf(tile))),
+            ...(t.offsetX ? { offsetX: t.offsetX } : {}),
+            ...(t.offsetY ? { offsetY: t.offsetY } : {}),
           })),
         }
       : {}),

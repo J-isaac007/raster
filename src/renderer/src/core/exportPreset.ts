@@ -3,7 +3,7 @@
  * Saved in the `.raster` file; everything read back is sanitized.
  */
 
-export const EXPORT_FORMATS = ['png', 'gif', 'sheet', 'frames', 'tilemap'] as const;
+export const EXPORT_FORMATS = ['png', 'gif', 'apng', 'webp', 'sheet', 'frames', 'tilemap'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 /** Which frames: the shown one, all, one tag, or a separate export per tag. */

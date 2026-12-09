@@ -176,8 +176,12 @@ export class EditorStrokes {
     }
   }
 
+  /** Runs on every `touch`, with the stroke so far (null once it's over). */
+  afterTouch?: (stroke: { layer: Layer; base: Uint32Array } | null) => void;
+
   /** Call during a stroke so the canvas redraws. */
   touch(): void {
+    this.afterTouch?.(this.strokeBase);
     this.core.set({ revision: this.core.getState().revision + 1 });
   }
 

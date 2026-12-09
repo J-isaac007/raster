@@ -14,7 +14,7 @@ import {
   type Layer,
   type Sprite,
 } from './sprite';
-import { cleanTag, type Tag } from './tags';
+import { cleanTag, TAG_DIRECTIONS, type Tag } from './tags';
 import {
   clampTileSize,
   createTileset,
@@ -201,6 +201,8 @@ export async function parseAseprite(bytes: Uint8Array, inflate: Inflate): Promis
   const tilesets = new Map<number, Tileset>();
   /** Cels by layer chunk index, then frame. */
   const cels = new Map<number, (CelImage | { link: number } | null)[]>();
+  /** Cels drawn at another place in the layer stack (Aseprite's per-cel z-index). */
+  const zIndexes: { layer: number; frame: number; z: number }[] = [];
   let hasTilemapCels = false;
 
   /** Turns `count` pixels of the file's color depth into colors. */
@@ -332,7 +334,7 @@ export async function parseAseprite(bytes: Uint8Array, inflate: Inflate): Promis
           const celType = chunk.word();
           const z = chunk.short();
           chunk.skip(5);
-          if (z !== 0) notes.add('cel z-order follows the layer order');
+          if (z !== 0) zIndexes.push({ layer: layerIndex, frame: f, z });
           const target = layerChunks[layerIndex];
           if (!target?.layer) break;
           let list = cels.get(layerIndex);
@@ -374,6 +376,12 @@ export async function parseAseprite(bytes: Uint8Array, inflate: Inflate): Promis
               notes.add('tilemaps without their tileset open empty');
             } else if (w * h > 0) {
               if (data.length < w * h * 4) throw damaged();
+              // The cel sits on the tile grid: its position gives the grid offset.
+              if (tileset.offsetX === undefined) {
+                const mod = (v: number, n: number) => ((v % n) + n) % n;
+                tileset.offsetX = mod(x, tileset.tileWidth);
+                tileset.offsetY = mod(y, tileset.tileHeight);
+              }
               const values = uint32s(data, w * h);
               image = renderAsepriteTilemap(values, w, h, tileset, x, y, {
                 idMask,
@@ -398,12 +406,11 @@ export async function parseAseprite(bytes: Uint8Array, inflate: Inflate): Promis
           for (let i = 0; i < n; i++) {
             const from = chunk.word();
             const to = chunk.word();
-            const direction = chunk.byte();
-            chunk.skip(2 + 6 + 3 + 1);
+            const direction = TAG_DIRECTIONS[chunk.byte()] ?? 'forward';
+            const repeat = chunk.word();
+            chunk.skip(6 + 3 + 1);
             const name = chunk.string();
-            if (direction === 1 || direction === 3) notes.add('reverse tags open as forward');
-            if (direction === 2 || direction === 3) notes.add('ping-pong tags open as forward');
-            tags.push(cleanTag({ name, from, to }, frameCount));
+            tags.push(cleanTag({ name, from, to, direction, repeat }, frameCount));
           }
           break;
         }
@@ -500,6 +507,7 @@ export async function parseAseprite(bytes: Uint8Array, inflate: Inflate): Promis
     layers.push(layer);
   });
   if (layers.length === 0) layers.push(createLayer(width, height, 'Layer 1', frameCount));
+  moveZIndexedCels(layers, layerChunks, zIndexes, width, height, frameCount);
 
   const usedTilesets = [...tilesets.values()].filter((t) =>
     layers.some((l) => l.tilesetId === t.id),
@@ -536,6 +544,64 @@ export async function parseAseprite(bytes: Uint8Array, inflate: Inflate): Promis
  */
 function uint32s(data: Uint8Array, count: number): Uint32Array {
   return new Uint32Array(new Uint8Array(data.subarray(0, count * 4)).buffer);
+}
+
+/**
+ * Aseprite can draw a cel at another place in the layer stack on one frame:
+ * its order is its layer's index plus its z-index (and on a tie, the larger
+ * z-index is on top). Raster's stack is the same on every frame, so each
+ * layer and z-index gets a layer of its own ("Arm (z +1)"), placed above
+ * (or below) the layer it moves to, among the layers of its group, holding
+ * only those cels.
+ */
+function moveZIndexedCels(
+  layers: Layer[],
+  chunks: readonly { layer: Layer | null }[],
+  moves: readonly { layer: number; frame: number; z: number }[],
+  width: number,
+  height: number,
+  frameCount: number,
+): void {
+  const chunkOf = new Map<Layer, number>();
+  chunks.forEach((c, i) => c.layer && chunkOf.set(c.layer, i));
+  const extras = new Map<string, { layer: Layer; source: Layer; chunk: number; z: number }>();
+  for (const m of moves) {
+    const source = chunks[m.layer]?.layer;
+    if (!source || m.frame >= frameCount) continue;
+    const key = `${m.layer}:${m.z}`;
+    let extra = extras.get(key);
+    if (!extra) {
+      const layer = createLayer(
+        width,
+        height,
+        `${source.name} (z ${m.z > 0 ? '+' : ''}${m.z})`,
+        frameCount,
+      );
+      Object.assign(layer, {
+        visible: source.visible,
+        locked: source.locked,
+        opacity: source.opacity,
+        blendMode: source.blendMode,
+        reference: source.reference,
+        groupId: source.groupId,
+        ...(source.tilesetId ? { tilesetId: source.tilesetId } : {}),
+      });
+      extras.set(key, (extra = { layer, source, chunk: m.layer, z: m.z }));
+    }
+    extra.layer.cels[m.frame] = source.cels[m.frame];
+    source.cels[m.frame] = new Uint32Array(width * height);
+  }
+  for (const { layer, source, chunk, z } of extras.values()) {
+    // The layers of the same group, bottom to top, and the one the cel moves next to.
+    const siblings = layers.filter((l) => l.groupId === source.groupId && chunkOf.has(l));
+    const target = chunk + z;
+    const anchor =
+      z > 0
+        ? [...siblings].reverse().find((l) => chunkOf.get(l)! <= target)
+        : siblings.find((l) => chunkOf.get(l)! >= target);
+    const at = layers.indexOf(anchor ?? source);
+    layers.splice(z > 0 ? at + 1 : at, 0, layer);
+  }
 }
 
 /** Cel opacities, kept aside until the cels are placed. */

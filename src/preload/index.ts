@@ -39,6 +39,9 @@ const api: RasterApi = {
   getPalettes: () => invoke('palettes:list'),
   savePalette: (palette) => invoke('palettes:save', palette),
   deletePalette: (id) => invoke('palettes:delete', id),
+  getFonts: () => invoke('fonts:list'),
+  addFont: (name, data) => invoke('fonts:add', name, data),
+  removeFont: (id) => invoke('fonts:remove', id),
 };
 
 contextBridge.exposeInMainWorld('raster', api);

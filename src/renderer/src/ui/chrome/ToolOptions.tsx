@@ -1,5 +1,8 @@
-import { X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { AlignCenter, AlignLeft, AlignRight, X } from 'lucide-react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { applyUserFont, forgetUserFont, loadFontFile } from '@app/fonts';
+import { BUILT_IN_FONTS, type TextAlign } from '@core/fonts';
+import { getUserFonts, refreshUserFonts, subscribeUserFonts } from '@platform/fonts';
 import { DITHER_LEVELS, type CustomBrush } from '@core/brush';
 import {
   MAX_BRUSH,
@@ -11,7 +14,17 @@ import {
 import { TOOL_BY_ID } from '@editor/tools';
 import { defaultCenter, defaultPivot } from '@core/slices';
 import { FLIP_D, FLIP_X, FLIP_Y, placeTile } from '@core/tilemap';
-import { Button, Checkbox, Chip, IconButton, Kbd, Select, Slider, TextInput } from '../components';
+import {
+  Button,
+  Checkbox,
+  Chip,
+  Chips,
+  IconButton,
+  Kbd,
+  Select,
+  Slider,
+  TextInput,
+} from '../components';
 import { useEditor, useEditorState } from '../editorContext';
 import { TransformOptions } from './TransformOptions';
 
@@ -81,6 +94,16 @@ export function ToolOptions() {
         <span className="tool-name">Slice</span>
         <span className="divider" />
         <SliceOptions />
+      </div>
+    );
+  }
+
+  if (!s.transform && s.tool === 'text') {
+    return (
+      <div className="options" role="toolbar" aria-label="Text options">
+        <span className="tool-name">Text</span>
+        <span className="divider" />
+        <TextOptions />
       </div>
     );
   }
@@ -419,6 +442,145 @@ function TileOptions() {
           Reset
         </Button>
       )}
+    </>
+  );
+}
+
+const LOAD_FONT = '__load';
+const ALIGNS: [TextAlign, typeof AlignLeft, string][] = [
+  ['left', AlignLeft, 'Align left'],
+  ['center', AlignCenter, 'Align center'],
+  ['right', AlignRight, 'Align right'],
+];
+
+/**
+ * The text tool's font, size, spacing and alignment (Figma: Text tool —
+ * options, text box, font picker). Changes apply to an open text box at once.
+ */
+function TextOptions() {
+  const editor = useEditor();
+  const o = useEditorState((s) => s.textOptions);
+  const fonts = useSyncExternalStore(subscribeUserFonts, getUserFonts);
+  useEffect(() => {
+    void refreshUserFonts();
+  }, []);
+  const userId = o.font.startsWith('user:') ? o.font.slice(5) : null;
+  const userFont = fonts.find((f) => f.id === userId);
+  const number = (value: string, lo: number, hi: number) =>
+    Math.max(lo, Math.min(hi, Math.round(Number(value)) || 0));
+  return (
+    <>
+      <label className="form-label" htmlFor="text-font">
+        Font
+      </label>
+      <Select
+        id="text-font"
+        compact
+        className="text-font"
+        value={o.font}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === LOAD_FONT) void loadFontFile(editor);
+          else if (v.startsWith('user:')) {
+            const font = fonts.find((f) => `user:${f.id}` === v);
+            if (font) void applyUserFont(editor, font);
+          } else editor.setTextFont(v);
+        }}
+      >
+        <optgroup label="Built in">
+          {BUILT_IN_FONTS.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </optgroup>
+        {fonts.length > 0 && (
+          <optgroup label="My fonts">
+            {fonts.map((f) => (
+              <option key={f.id} value={`user:${f.id}`}>
+                {f.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        <option value={LOAD_FONT}>Load font…</option>
+      </Select>
+      {userFont && (
+        <IconButton
+          icon={X}
+          label={`Remove ${userFont.name} from my fonts`}
+          onClick={() => void forgetUserFont(editor, userFont)}
+        />
+      )}
+      <span className="form-label">Size</span>
+      {userFont ? (
+        <>
+          <TextInput
+            aria-label="Size in pixels"
+            className="input-short"
+            compact
+            type="number"
+            min={4}
+            max={256}
+            value={o.size}
+            onChange={(e) => void applyUserFont(editor, userFont, number(e.target.value, 4, 256))}
+          />
+          <span className="hint">px</span>
+        </>
+      ) : (
+        <Chips>
+          {[1, 2, 3, 4].map((n) => (
+            <Chip
+              key={n}
+              pressed={o.scale === n}
+              onClick={() => editor.setTextOptions({ scale: n })}
+            >
+              {n}×
+            </Chip>
+          ))}
+        </Chips>
+      )}
+      <span className="divider" />
+      <label className="form-label" htmlFor="text-spacing">
+        Spacing
+      </label>
+      <TextInput
+        id="text-spacing"
+        className="input-short"
+        compact
+        type="number"
+        min={-4}
+        max={32}
+        value={o.spacing}
+        onChange={(e) => editor.setTextOptions({ spacing: number(e.target.value, -4, 32) })}
+      />
+      <label className="form-label" htmlFor="text-lines">
+        Lines
+      </label>
+      <TextInput
+        id="text-lines"
+        className="input-short"
+        compact
+        type="number"
+        min={-4}
+        max={64}
+        value={o.lineSpacing}
+        onChange={(e) => editor.setTextOptions({ lineSpacing: number(e.target.value, -4, 64) })}
+      />
+      <span className="divider" />
+      {ALIGNS.map(([align, icon, label]) => (
+        <IconButton
+          key={align}
+          icon={icon}
+          label={label}
+          pressed={o.align === align}
+          onClick={() => editor.setTextOptions({ align })}
+        />
+      ))}
+      <span className="divider" />
+      <Button className="compact" onClick={() => void loadFontFile(editor)}>
+        Load font…
+      </Button>
     </>
   );
 }

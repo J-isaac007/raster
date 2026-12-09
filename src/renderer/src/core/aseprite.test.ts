@@ -179,8 +179,8 @@ describe('Aseprite files', () => {
     expect(back.cels[0][0]).toBe(0);
     expect(back.cels[1]).toBe(back.cels[0]); // linked
     expect(celOpacity(back.cels[0])).toBeCloseTo(64 / 255);
-    expect(sprite.tags).toEqual([{ name: 'walk', from: 0, to: 1 }]);
-    expect(notes).toContain('ping-pong tags open as forward');
+    expect(sprite.tags).toEqual([{ name: 'walk', from: 0, to: 1, direction: 'pingpong' }]);
+    expect(notes.join(' ')).not.toMatch(/tags open as/);
   });
 
   it('nest layers in groups and map unknown blend modes to Normal', async () => {
@@ -329,5 +329,43 @@ describe('Aseprite files', () => {
     await expect(parseAseprite(file({ width: 4096 }, [frame([])]), inflate)).rejects.toThrow(
       /up to 2048/,
     );
+  });
+
+  it('draw a cel with a z-index at its place in the stack', async () => {
+    // Back (index 0) and Front (index 1); on frame 1 Back's cel has z +1, so it draws over Front.
+    const zCel = (layerIndex: number, z: number, px: number[]) =>
+      chunk(
+        0x2005,
+        new Bytes()
+          .word(layerIndex)
+          .word(0)
+          .word(0)
+          .byte(255)
+          .word(0)
+          .word(z)
+          .zeros(5)
+          .word(1)
+          .word(1)
+          .raw(px),
+      );
+    const { project, notes } = await parseAseprite(
+      file({ width: 1, height: 1 }, [
+        frame([layer('Back'), layer('Front'), zCel(0, 1, RED), zCel(1, 0, BLUE)]),
+        frame([zCel(0, 0, RED), zCel(1, 0, BLUE)]),
+      ]),
+      inflate,
+    );
+    const { sprite } = project;
+    expect(sprite.layers.map((l) => l.name)).toEqual(['Back', 'Front', 'Back (z +1)']);
+    const top = (f: number) => {
+      for (let i = sprite.layers.length - 1; i >= 0; i--) {
+        const c = sprite.layers[i].cels[f][0];
+        if (c) return c;
+      }
+      return 0;
+    };
+    expect(top(0)).toBe(rgba(255, 0, 0)); // Back over Front
+    expect(top(1)).toBe(rgba(0, 0, 255)); // the usual order
+    expect(notes.join(' ')).not.toMatch(/z-order/);
   });
 });

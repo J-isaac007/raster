@@ -2,10 +2,12 @@ import { copyCelProps } from '@core/cels';
 import { compositeFrame, mapCels, type CompositeOptions, type Sprite } from '@core/sprite';
 import {
   cleanTag,
-  nextPlaybackFrame,
+  startPlayback,
+  stepPlayback,
   tagAt,
   tagsAfterDelete,
   tagsAfterInsert,
+  type Playback,
   type Tag,
 } from '@core/tags';
 import type { EditorCore } from './core';
@@ -16,8 +18,8 @@ import { clampDuration, type EditorState } from './state';
  * timing and playback.
  */
 export class EditorFrames {
-  /** The tag playback loops in, picked when playback starts. */
-  private playTag: Tag | null = null;
+  /** Where playback is in its frame order, set when it starts. */
+  private playback: Playback | null = null;
 
   constructor(private readonly core: EditorCore) {}
 
@@ -407,7 +409,14 @@ export class EditorFrames {
     if (!old) return;
     this.core.settle();
     const next = cleanTag({ ...old, ...patch }, this.frameCount);
-    if (next.name === old.name && next.from === old.from && next.to === old.to) return;
+    if (
+      next.name === old.name &&
+      next.from === old.from &&
+      next.to === old.to &&
+      next.direction === old.direction &&
+      next.repeat === old.repeat
+    )
+      return;
     this.setTags(
       tags.map((t, i) => (i === index ? next : t)),
       'Edit Tag',
@@ -430,15 +439,31 @@ export class EditorFrames {
     if (next === this.core.getState().playing) return;
     if (next) {
       this.core.settle();
-      this.playTag = tagAt(this.core.sprite.tags, this.core.getState().frame);
+      const { frame } = this.core.getState();
+      this.playback = startPlayback(tagAt(this.core.sprite.tags, frame), frame, this.frameCount);
     }
     this.core.set({ playing: next });
   }
 
-  /** Steps playback to the next frame. */
+  /**
+   * Steps playback to the next frame in the tag's direction. A tag with a
+   * repeat count stops playback after its last pass.
+   */
   advancePlayback(): void {
     const { frame } = this.core.getState();
-    this.setFrame(nextPlaybackFrame(frame, this.frameCount, this.playTag));
+    const p = this.playback ?? startPlayback(null, frame, this.frameCount);
+    // Frames may have changed since playback started; start over if so.
+    const fresh = p.order.every((f) => f < this.frameCount)
+      ? p
+      : startPlayback(null, frame, this.frameCount);
+    const next = stepPlayback(fresh);
+    if (!next) {
+      this.playback = null;
+      this.setPlaying(false);
+      return;
+    }
+    this.playback = next.playback;
+    this.setFrame(next.frame);
   }
 
   setOnionSkin(onionSkin: boolean): void {

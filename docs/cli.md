@@ -17,23 +17,27 @@ Options on the command line override the saved settings:
 Raster.exe --export hero.raster --format sheet --packed --data godot --each-tag --scale 4 --out build/sprites
 ```
 
-| Option                                        | Meaning                                                                 |
-| --------------------------------------------- | ----------------------------------------------------------------------- |
-| `--format <png\|gif\|sheet\|frames\|tilemap>` | A PNG, an animated GIF, a sprite sheet, one PNG per frame, or a tilemap |
-| `--tilemap`                                   | Short for `--format tilemap` (see below)                                |
-| `--tag <name>`                                | Only the frames of this tag                                             |
-| `--each-tag`                                  | One export per tag: `hero-walk.png`, `hero-jump.png`, …                 |
-| `--all`                                       | Every frame (the default for GIFs, sheets and frames)                   |
-| `--frame <n>`                                 | The frame a PNG export uses, counting from 1                            |
-| `--scale <1\|2\|4\|8\|16>`                    | Pixel scale                                                             |
-| `--layout <grid\|packed>`                     | Sprite sheet layout; `--packed` is short for `--layout packed`          |
-| `--columns <n>`                               | Grid columns; 0 picks a roughly square grid                             |
-| `--padding <n>`                               | Transparent pixels between sheet frames                                 |
-| `--data <none\|array\|hash\|godot>`           | The data file next to a sheet (see below)                               |
-| `--name <name>`                               | Base file name; defaults to the sprite file's name                      |
-| `--out <folder>`                              | Where to write; created if missing. Defaults to the file's folder       |
-| `--quiet`                                     | Print nothing on success                                                |
-| `--help`                                      | Print the usage                                                         |
+| Option                              | Meaning                                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------- |
+| `--format <name>`                   | `png`, `gif`, `apng`, `webp` (lossless), `sheet`, `frames` (one PNG per frame) or `tilemap` |
+| `--tilemap`                         | Short for `--format tilemap` (see below)                                                    |
+| `--tag <name>`                      | Only the frames of this tag                                                                 |
+| `--each-tag`                        | One export per tag: `hero-walk.png`, `hero-jump.png`, …                                     |
+| `--all`                             | Every frame (the default for GIFs, sheets and frames)                                       |
+| `--frame <n>`                       | The frame a PNG export uses, counting from 1                                                |
+| `--scale <1\|2\|4\|8\|16>`          | Pixel scale                                                                                 |
+| `--layout <grid\|packed>`           | Sprite sheet layout; `--packed` is short for `--layout packed`                              |
+| `--columns <n>`                     | Grid columns; 0 picks a roughly square grid                                                 |
+| `--padding <n>`                     | Transparent pixels between sheet frames                                                     |
+| `--data <none\|array\|hash\|godot>` | The data file next to a sheet (see below)                                                   |
+| `--name <name>`                     | Base file name; defaults to the sprite file's name                                          |
+| `--out <folder>`                    | Where to write; created if missing. Defaults to the file's folder                           |
+| `--quiet`                           | Print nothing on success                                                                    |
+| `--help`                            | Print the usage                                                                             |
+
+APNG and WebP keep every color and full transparency (GIF has 256 colors and
+on/off transparency). Exporting one tag (`--tag`, `--each-tag`) plays it in its
+direction and stops after its repeat count.
 
 Data files:
 

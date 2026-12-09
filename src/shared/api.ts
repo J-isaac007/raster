@@ -100,4 +100,17 @@ export interface RasterApi {
   savePalette(palette: SavedPalette): Promise<SavedPalette[]>;
   /** Removes a saved palette; resolves to the whole library. */
   deletePalette(id: string): Promise<SavedPalette[]>;
+  /** Fonts loaded for the text tool (File › Load Font…). */
+  getFonts(): Promise<UserFont[]>;
+  /** Copies a .ttf/.otf font into the library; resolves to the whole library. */
+  addFont(name: string, data: Uint8Array): Promise<UserFont[]>;
+  /** Removes a font from the library; resolves to the whole library. */
+  removeFont(id: string): Promise<UserFont[]>;
+}
+
+/** A font in the user's library: `id` is its file name there. */
+export interface UserFont {
+  id: string;
+  name: string;
+  data: Uint8Array;
 }

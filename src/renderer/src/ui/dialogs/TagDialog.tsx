@@ -1,10 +1,21 @@
 import { useState } from 'react';
-import { MAX_TAG_NAME } from '@core/tags';
-import { Button, TextInput } from '../components';
+import {
+  MAX_TAG_NAME,
+  MAX_TAG_REPEAT,
+  TAG_DIRECTION_LABELS,
+  TAG_DIRECTIONS,
+  tagDirection,
+  tagRepeat,
+  type TagDirection,
+} from '@core/tags';
+import { Button, Chip, Chips, TextInput } from '../components';
 import { useEditor } from '../editorContext';
 import { Dialog, DialogActions, DialogNote } from './Dialog';
 
-/** Creates a tag (`index` null) or edits one. Frames show 1-based. */
+/**
+ * Creates a tag (`index` null) or edits one: name, frames (1-based),
+ * direction and repeat. Figma: Dialog / Tag (0.10).
+ */
 export function TagDialog({ index, onClose }: { index: number | null; onClose: () => void }) {
   const editor = useEditor();
   const s = editor.getState();
@@ -12,10 +23,14 @@ export function TagDialog({ index, onClose }: { index: number | null; onClose: (
   const [name, setName] = useState(existing?.name ?? `Tag ${s.tags.length + 1}`);
   const [from, setFrom] = useState((existing?.from ?? s.frame) + 1);
   const [to, setTo] = useState((existing?.to ?? s.frame) + 1);
+  const [direction, setDirection] = useState<TagDirection>(
+    existing ? tagDirection(existing) : 'forward',
+  );
+  const [repeat, setRepeat] = useState(existing ? tagRepeat(existing) : 0);
   const count = s.frames.length;
 
   const save = () => {
-    const tag = { name, from: from - 1, to: to - 1 };
+    const tag = { name, from: from - 1, to: to - 1, direction, repeat };
     if (index === null) editor.addTag(tag);
     else editor.updateTag(index, tag);
     onClose();
@@ -37,28 +52,55 @@ export function TagDialog({ index, onClose }: { index: number | null; onClose: (
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
-          <label htmlFor="tag-from">From frame</label>
-          <TextInput
-            id="tag-from"
-            type="number"
-            min={1}
-            max={count}
-            value={from}
-            onChange={(e) => setFrom(+e.target.value)}
-          />
-          <label htmlFor="tag-to">To frame</label>
-          <TextInput
-            id="tag-to"
-            type="number"
-            min={1}
-            max={count}
-            value={to}
-            onChange={(e) => setTo(+e.target.value)}
-          />
+          <label htmlFor="tag-from">Frames</label>
+          <div className="field-row">
+            <TextInput
+              id="tag-from"
+              className="input-short"
+              type="number"
+              min={1}
+              max={count}
+              value={from}
+              onChange={(e) => setFrom(+e.target.value)}
+            />
+            <span className="hint">to</span>
+            <TextInput
+              id="tag-to"
+              aria-label="To frame"
+              className="input-short"
+              type="number"
+              min={1}
+              max={count}
+              value={to}
+              onChange={(e) => setTo(+e.target.value)}
+            />
+          </div>
+          <span className="form-label">Direction</span>
+          <Chips>
+            {TAG_DIRECTIONS.map((d) => (
+              <Chip key={d} pressed={direction === d} onClick={() => setDirection(d)}>
+                {TAG_DIRECTION_LABELS[d]}
+              </Chip>
+            ))}
+          </Chips>
+          <label htmlFor="tag-repeat">Repeat</label>
+          <div className="field-row">
+            <TextInput
+              id="tag-repeat"
+              className="input-short"
+              type="number"
+              min={0}
+              max={MAX_TAG_REPEAT}
+              value={repeat}
+              onChange={(e) => setRepeat(Math.max(0, Math.round(+e.target.value) || 0))}
+            />
+            <span className="hint">times · 0 plays forever</span>
+          </div>
         </div>
         <DialogNote>
-          Playback loops inside the tag of the frame it starts on. Tags are saved with the project
-          and exported with sprite sheets.
+          Playback follows the tag of the frame it starts on. Ping-pong runs to the end and back
+          without repeating the end frames. GIF exports of a tag use its direction and repeat;
+          sprite sheet data carries them.
         </DialogNote>
         <DialogActions>
           {index !== null && (

@@ -1,18 +1,21 @@
 # The `.raster` file format
 
-A `.raster` file is UTF-8 JSON. Version 7 looks like this:
+A `.raster` file is UTF-8 JSON. Version 8 looks like this:
 
 ```json
 {
   "format": "raster",
-  "version": 7,
+  "version": 8,
   "width": 32,
   "height": 32,
   "palette": ["#000000", "#ff004d", "#29adff80"],
   "colorMode": "rgb",
   "recentColors": ["#ef7d57", "#29adff"],
   "frames": [{ "duration": 100 }, { "duration": 150 }, { "duration": 100 }],
-  "tags": [{ "name": "walk", "from": 0, "to": 1 }],
+  "tags": [
+    { "name": "walk", "from": 0, "to": 1 },
+    { "name": "idle", "from": 2, "to": 2, "direction": "pingpong", "repeat": 3 }
+  ],
   "slices": [
     {
       "name": "hitbox",
@@ -86,28 +89,28 @@ A `.raster` file is UTF-8 JSON. Version 7 looks like this:
 }
 ```
 
-| Field          | Meaning                                                                                        |
-| -------------- | ---------------------------------------------------------------------------------------------- |
-| `format`       | Always `"raster"`.                                                                             |
-| `version`      | Format version. Readers must refuse versions newer than they know.                             |
-| `width`        | Sprite width in pixels, 1–2048.                                                                |
-| `height`       | Sprite height in pixels, 1–2048.                                                               |
-| `palette`      | Colors as `#rrggbb` or `#rrggbbaa`.                                                            |
-| `colorMode`    | `"rgb"` or `"indexed"`. Missing means `"rgb"`.                                                 |
-| `recentColors` | Recently used drawing colors, newest first, as `#rrggbb` or `#rrggbbaa`. At most 16.           |
-| `frames`       | Animation frames in order, 1–1000. `duration` is in milliseconds.                              |
-| `tags`         | Named frame ranges (animation loops). `from` and `to` are 0-based, both included.              |
-| `layers`       | Bottom to top. At least one.                                                                   |
-| `opacity`      | Layer opacity from 0 to 1.                                                                     |
-| `blendMode`    | `normal`, `multiply`, `screen`, `overlay`, `add`, `darken`, `lighten` or `difference`.         |
-| `reference`    | A reference layer: shown while drawing, left out of exports.                                   |
-| `group`        | Index into `groups` of the layer's innermost group, or `null` at the top level.                |
-| `groups`       | Layer groups. `parent` is an index into the same list, or `null`.                              |
-| `cels`         | One image per frame: base64 of raw RGBA bytes, row-major from the top-left, or `{ "link": n }` |
-| `slices`       | Named rectangles for game engines, with an optional 9-slice `center` and `pivot`.              |
-| `export`       | The export settings the sprite remembers (Export Again and the command line).                  |
-| `tilesets`     | Tilesets for tilemap layers: tile size and each tile's RGBA pixels, base64.                    |
-| `tileset`      | On a layer: index into `tilesets`, making it a tilemap layer.                                  |
+| Field          | Meaning                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `format`       | Always `"raster"`.                                                                                                            |
+| `version`      | Format version. Readers must refuse versions newer than they know.                                                            |
+| `width`        | Sprite width in pixels, 1–2048.                                                                                               |
+| `height`       | Sprite height in pixels, 1–2048.                                                                                              |
+| `palette`      | Colors as `#rrggbb` or `#rrggbbaa`.                                                                                           |
+| `colorMode`    | `"rgb"` or `"indexed"`. Missing means `"rgb"`.                                                                                |
+| `recentColors` | Recently used drawing colors, newest first, as `#rrggbb` or `#rrggbbaa`. At most 16.                                          |
+| `frames`       | Animation frames in order, 1–1000. `duration` is in milliseconds.                                                             |
+| `tags`         | Named frame ranges (animation loops). `from` and `to` are 0-based, both included; see version 8 for `direction` and `repeat`. |
+| `layers`       | Bottom to top. At least one.                                                                                                  |
+| `opacity`      | Layer opacity from 0 to 1.                                                                                                    |
+| `blendMode`    | `normal`, `multiply`, `screen`, `overlay`, `add`, `darken`, `lighten` or `difference`.                                        |
+| `reference`    | A reference layer: shown while drawing, left out of exports.                                                                  |
+| `group`        | Index into `groups` of the layer's innermost group, or `null` at the top level.                                               |
+| `groups`       | Layer groups. `parent` is an index into the same list, or `null`.                                                             |
+| `cels`         | One image per frame: base64 of raw RGBA bytes, row-major from the top-left, or `{ "link": n }`                                |
+| `slices`       | Named rectangles for game engines, with an optional 9-slice `center` and `pivot`.                                             |
+| `export`       | The export settings the sprite remembers (Export Again and the command line).                                                 |
+| `tilesets`     | Tilesets for tilemap layers: tile size and each tile's RGBA pixels, base64.                                                   |
+| `tileset`      | On a layer: index into `tilesets`, making it a tilemap layer.                                                                 |
 
 Each cel decodes to exactly `width × height × 4` bytes. Colors use straight
 (not premultiplied) alpha.
@@ -125,6 +128,21 @@ numeric `from` and `to`.
 
 The reference image overlay and view settings (zoom, grid, tile mode) are not
 saved in the file.
+
+## Version 8
+
+Version 8 added tag playback and tileset grid offsets.
+
+- A tag may have `direction`: `"forward"` (the default when missing),
+  `"reverse"`, `"pingpong"` or `"pingpongReverse"`. Ping-pong runs to the end
+  and back without repeating the end frames (1 2 3 2, 1 2 3 2, …).
+- A tag may have `repeat`: how many times it plays before stopping, 1–9999.
+  Missing or 0 plays forever. Readers ignore unknown directions and bad
+  repeat counts.
+- A tileset may have `offsetX` and `offsetY` (0 to the tile size − 1, missing
+  means 0): its grid lines sit at x = offsetX + n × tileWidth, so the first
+  column of cells starts `offsetX − tileWidth` pixels from the left edge when
+  the offset isn't 0. A tilemap cel's `columns` and `tiles` cover that grid.
 
 ## Version 7
 

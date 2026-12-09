@@ -13,3 +13,16 @@
   width: 100%;
   height: 100%;
 }
+
+/* The text tool's hidden text field: it has the focus and the typing, the canvas shows the text. */
+.text-sink {
+  position: absolute;
+  width: 1px;
+  height: 1em;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  resize: none;
+  opacity: 0;
+  pointer-events: none;
+}

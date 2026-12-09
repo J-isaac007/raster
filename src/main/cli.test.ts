@@ -54,7 +54,7 @@ describe('command-line arguments', () => {
       return c.kind === 'error' ? c.message : null;
     };
     expect(msg(['--format', 'sheet'])).toMatch(/--export needs/);
-    expect(msg(['--export', 'a.raster', '--format', 'webp'])).toMatch(/png, gif, sheet, frames/);
+    expect(msg(['--export', 'a.raster', '--format', 'bmp'])).toMatch(/png, gif, apng, webp, sheet/);
     expect(msg(['--export', 'a.raster', '--scale', '3'])).toMatch(/1, 2, 4, 8, 16/);
     expect(msg(['--export', 'a.raster', '--tag', 'a', '--each-tag'])).toMatch(/only one/);
     expect(msg(['--export', 'a.raster', '--colour'])).toMatch(/Unknown option --colour/);

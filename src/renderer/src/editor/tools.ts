@@ -423,6 +423,10 @@ function tileTool(): Tool {
 
 TOOLS.push(tileTool());
 
+// The text tool's clicks and drags (place a box, move it, apply) and typing are
+// handled by the canvas (ui/canvas), which owns the hidden text field.
+TOOLS.push({ id: 'text', label: 'Text', shortcut: 'F', down() {}, move() {}, up() {} });
+
 // The slice tool's drags (create, move, resize, 9-slice center, pivot) need
 // screen-space hit testing, so the canvas handles them (ui/canvas).
 TOOLS.push({ id: 'slice', label: 'Slice', shortcut: 'S', down() {}, move() {}, up() {} });

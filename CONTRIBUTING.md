@@ -39,6 +39,7 @@ src/
     cliArgs.ts   Command-line arguments and usage text
     window.ts    The window: saved size, navigation guards, quit warning
     files.ts     Open/save dialogs, trusted paths, files from Explorer, export folders
+    fonts.ts     The font library (text tool): .ttf/.otf files in user data
     updater.ts   Automatic updates from GitHub Releases (installed build only)
     store.ts     Preferences and recent files, in settings.json in user data
     ipc.ts       Typed handle/on/emit over the shared channel list
@@ -58,6 +59,7 @@ src/
                      tab's FileRef)
         image.ts     PNG encode/decode, importing images and animated GIFs
         compress.ts  Deflate and inflate with the browser's compression streams
+        fonts.ts     Loaded fonts, and drawing them as pixel fonts
         clipboard.ts Copying and pasting images on the system clipboard
         settings.ts  The page's copy of the preferences (read sync, saved via main)
         recent.ts    The recent-files list
@@ -66,6 +68,7 @@ src/
         documents.ts The open documents (tabs): one Editor and FileRef each
         openFile.ts  Opening dropped files and files from Explorer, into tabs
         exporting.ts Export preview, Export and Export Again
+        fonts.ts     Loading, using and removing fonts for the text tool
         autosave.ts  localStorage autosave of every tab
         updates.ts   Update status, startup check and messages
         preferences.ts Keeps the editor in step with preferences
@@ -106,6 +109,8 @@ core/     Pure TypeScript. No DOM, no React. Fully unit tested.
     palette.ts   Palette presets, .hex/.gpl parsing, nearest color, remapping
     ramp.ts      Hue-shifted color ramps and putting them into a palette
     format.ts    The .raster project file format
+    fonts.ts     Built-in pixel fonts and text layout
+    easing.ts    Easing curves and tween placements
     aseprite.ts  Reading Aseprite files (.ase, .aseprite)
     slices.ts    Slices: hit testing, drag math, export metadata
     tilemap.ts   Tilesets and tilemap cells: rendering, flips, matching tiles,
@@ -115,6 +120,9 @@ core/     Pure TypeScript. No DOM, no React. Fully unit tested.
     gif.ts       GIF encoder (gifDecode.ts decodes, quantize.ts reduces colors)
     sheet.ts     Sprite sheets: grid and packed layouts, JSON array/hash, Godot .tres
     png.ts       PNG encoder (compression passed in)
+    apng.ts      Animated PNG encoder
+    webp.ts      Lossless (VP8L) and animated WebP encoder
+    animation.ts Animation frames and the regions that change between them
     exportPreset.ts Export settings and their validation
     exporter.ts  An export as a list of files (shared by the app and the CLI)
     transform.ts Quarter turns, flips, nearest scaling, RotSprite, trim bounds
@@ -135,6 +143,8 @@ editor/   The document store. No DOM, no React.
     frames.ts    Animation frames, linked cels, tags, durations, playback,
                  moving and copying frames and cels
     slices.ts    Adding, editing and deleting slices
+    text.ts      The text tool's open text box
+    tween.ts     In-betweening a selection across frames
     tilemaps.ts  Tile brush, tileset edits, tilemap layers, the history hook
     palette.ts   Palette changes, palette swaps and indexed color mode
     view.ts      Viewport, zoom and pan, tile wrapping, reference image
